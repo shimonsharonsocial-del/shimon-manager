@@ -4426,6 +4426,11 @@ function dlvDragEnd(){
   d.row.classList.remove('dragging');
   const rows = [...d.row.parentNode.children];
   if(rows.indexOf(d.row)===d.before) return;
+  if(d.row.dataset.kind==='idea'){
+    rows.forEach((r,i)=>{ const idea = state.socialIdeas.find(x=>x.id===r.dataset.id); if(idea) idea.order = i; });
+    saveState();
+    return;
+  }
   if(d.row.classList.contains('dlv-row')){
     rows.forEach((r,i)=>{
       const item = state.deliveryItems.find(x=>x.id===r.dataset.id);
@@ -4511,8 +4516,15 @@ document.addEventListener('pointercancel', dlvSwipeEnd);
 /* ---------- Social: video ideas as notes ---------- */
 let ideaSaveTimer = null;
 function socialIdeas(done){
+  const hasOrder = i => typeof i.order==='number';
   return state.socialIdeas.filter(i=>!!i.done===done)
-    .sort((a,b)=> done ? (b.doneAt||0)-(a.doneAt||0) : b.createdAt-a.createdAt);
+    .sort((a,b)=> done ? (b.doneAt||0)-(a.doneAt||0)
+      : (hasOrder(a)&&hasOrder(b) ? a.order-b.order : (hasOrder(a)!==hasOrder(b) ? (hasOrder(a)?1:-1) : b.createdAt-a.createdAt)));
+}
+// A new or restored idea goes to the top of the order the user arranged by dragging.
+function ideaTopOrder(){
+  const orders = state.socialIdeas.filter(i=>!i.done && typeof i.order==='number').map(i=>i.order);
+  return orders.length ? Math.min(...orders)-1 : undefined;
 }
 function setSocialSubTab(t){ ui.socialSubTab = t; ui.socialNoteId = null; render(); }
 function renderSocialView(){
@@ -4527,7 +4539,7 @@ function renderSocialView(){
     </div>`;
   const rows = list.length ? list.map(ideaRowHtml).join('')
     : `<div class="empty">${tab==='history' ? 'עוד לא צילמת סרטונים. כשתלחץ על 🎬 בשורה, הרעיון יעבור לכאן.' : 'אין עדיין רעיונות. הוסף רעיון ראשון.'}</div>`;
-  return toggle + (tab==='ideas' ? `<button class="btn primary" style="width:100%;margin-bottom:18px;" onclick="newIdea()">+ רעיון חדש</button>` : '') + rows;
+  return toggle + (tab==='ideas' ? `<button class="btn primary" style="width:100%;margin-bottom:18px;" onclick="newIdea()">+ רעיון חדש</button>` : '') + `<div id="ideaList">${rows}</div>`;
 }
 function ideaRowHtml(i){
   const preview = (i.script||'').trim().split('\n')[0];
@@ -4535,6 +4547,7 @@ function ideaRowHtml(i){
   return `<div class="dlv-row" data-id="${i.id}" data-kind="idea">
     <div class="dlv-del" aria-hidden="true"><span>🗑️ מחיקה</span><span>🗑️ מחיקה</span></div>
     <div class="dlv-row-inner">
+      ${i.done ? '' : `<button class="dlv-handle" aria-label="גרירה לשינוי הסדר">⋮⋮</button>`}
       <div class="dlv-body" onclick="ideaTapBody('${i.id}')">
         <div class="finance-title">${escapeHtml(i.title||'ללא כותרת')}${(i.images||[]).length ? ` <span class="idea-img-count">🖼️ ${i.images.length}</span>` : ''}</div>
         ${meta ? `<div class="idea-preview">${escapeHtml(meta)}</div>` : ''}
@@ -4548,7 +4561,7 @@ function ideaTapBody(id){
   ui.socialNoteId = id; render(); window.scrollTo(0,0);
 }
 function newIdea(){
-  const idea = { id:uid(), title:'', script:'', done:false, createdAt:Date.now(), doneAt:null };
+  const idea = { id:uid(), title:'', script:'', done:false, createdAt:Date.now(), doneAt:null, order:ideaTopOrder() };
   state.socialIdeas.push(idea);
   saveState();
   ui.socialNoteId = idea.id;
@@ -4594,6 +4607,7 @@ function toggleIdeaDone(id){
   clearTimeout(ideaSaveTimer);
   i.done = !i.done;
   i.doneAt = i.done ? Date.now() : null;
+  if(!i.done) i.order = ideaTopOrder();
   saveState();
   ui.socialNoteId = null;
   render();
