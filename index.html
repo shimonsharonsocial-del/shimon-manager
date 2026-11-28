@@ -411,8 +411,18 @@
   .idea-btn{flex-shrink:0;width:48px;min-height:46px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font-size:20px;padding:0;}
   .idea-btn.done{background:var(--success-tint);border-color:var(--success);}
   .idea-preview{font-size:12.5px;color:var(--text-muted);line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .idea-imgs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0;}
+  .idea-imgs button{position:relative;padding:0;border:1.5px solid var(--border);border-radius:10px;overflow:hidden;aspect-ratio:1;background:var(--surface-2,var(--border));}
+  .idea-imgs img{width:100%;height:100%;object-fit:cover;display:block;}
+  .idea-img-count{font-size:11.5px;font-weight:700;color:var(--primary);}
+  .idea-viewer{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.94);display:flex;flex-direction:column;}
+  .idea-viewer img{flex:1;min-height:0;width:100%;object-fit:contain;}
+  .idea-viewer-bar{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:12px 14px calc(12px + env(safe-area-inset-bottom));}
+  .idea-viewer-bar button{border:none;border-radius:12px;padding:12px 14px;font-size:15px;font-weight:800;background:#fff;color:#111;}
+  .idea-viewer-bar button.del{background:var(--danger);color:#fff;}
+  .idea-viewer-bar span{color:#fff;font-size:14px;font-weight:700;}
   .idea-title-input{width:100%;font-size:19px;font-weight:800;padding:12px 14px;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);margin-bottom:10px;}
-  .idea-script{width:100%;min-height:55vh;font-size:16px;line-height:1.65;padding:14px;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);resize:vertical;font-family:inherit;}
+  .idea-script{width:100%;min-height:40vh;font-size:16px;line-height:1.65;padding:14px;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);resize:vertical;font-family:inherit;}
   .dlv-row{position:relative;overflow:hidden;border-radius:var(--radius-sm);margin-bottom:8px;box-shadow:var(--shadow);}
   .dlv-row-inner{
     position:relative;display:flex;align-items:stretch;gap:6px;background:var(--surface);border:1.5px solid var(--border);border-radius:var(--radius-sm);
@@ -493,6 +503,7 @@
       <button class="text-btn" onclick="document.getElementById('restoreInput').click()">שחזור</button>
       <input type="file" id="restoreInput" accept="application/json" class="hidden" onchange="importBackup(event)">
       <input type="file" id="photoFileInput" accept="image/*" class="hidden" onchange="handlePhotoFileSelected(event)">
+      <input type="file" id="ideaImageInput" accept="image/*" multiple class="hidden" onchange="handleIdeaImages(event)">
     </div>
   </header>
   <main id="mainView"></main>
@@ -2798,8 +2809,12 @@ function eventRowHtml(e){
 }
 
 /* ---------- Backup / Restore ---------- */
-function exportBackup(){
-  const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
+async function exportBackup(){
+  // Idea images live in IndexedDB (too big for localStorage); add them to the file so a restore brings them back.
+  let socialImageData = {};
+  try{ socialImageData = await ideaImagesAsDataUrls(); }catch(e){}
+  const out = Object.keys(socialImageData).length ? { ...state, socialImageData } : state;
+  const blob = new Blob([JSON.stringify(out, null, 2)], {type:'application/json'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -2825,6 +2840,9 @@ function importBackup(event){
       return;
     }
     showConfirm('שחזור יחליף את כל הנתונים הקיימים באפליקציה בנתונים מהקובץ. להמשיך?', () => {
+      const socialImageData = parsed.socialImageData;
+      delete parsed.socialImageData;
+      if(socialImageData && typeof socialImageData==='object') restoreIdeaImages(socialImageData).then(()=>render()).catch(()=>{});
       state = Object.assign(defaultState(), parsed);
       if(!state.financeCategories || !state.financeCategories.length) state.financeCategories = [...FINANCE_CATEGORIES];
       state.tasks = (state.tasks||[]).map((t,i)=>{
@@ -4518,7 +4536,7 @@ function ideaRowHtml(i){
     <div class="dlv-del" aria-hidden="true"><span>🗑️ מחיקה</span><span>🗑️ מחיקה</span></div>
     <div class="dlv-row-inner">
       <div class="dlv-body" onclick="ideaTapBody('${i.id}')">
-        <div class="finance-title">${escapeHtml(i.title||'ללא כותרת')}</div>
+        <div class="finance-title">${escapeHtml(i.title||'ללא כותרת')}${(i.images||[]).length ? ` <span class="idea-img-count">🖼️ ${i.images.length}</span>` : ''}</div>
         ${meta ? `<div class="idea-preview">${escapeHtml(meta)}</div>` : ''}
       </div>
       <button class="idea-btn ${i.done?'done':''}" onclick="toggleIdeaDone('${i.id}')" aria-label="${i.done?'החזרה לרעיונות':'צילמתי'}">${i.done?'↩️':'🎬'}</button>
@@ -4546,7 +4564,13 @@ function renderIdeaNote(){
     </div>
     <input id="ideaTitleInput" class="idea-title-input" placeholder="כותרת הרעיון" value="${escapeHtml(i.title||'')}" oninput="updateIdeaField('title',this.value)">
     <textarea id="ideaScriptInput" class="idea-script" placeholder="מה אני אומר בסרטון..." oninput="updateIdeaField('script',this.value)">${escapeHtml(i.script||'')}</textarea>
-    <div class="dlv-note" style="margin-top:8px;">נשמר אוטומטית.</div>`;
+    <div class="dlv-note" style="margin-top:8px;">נשמר אוטומטית.</div>
+    <h2 class="section-title">🖼️ תמונות לסרטון (${(i.images||[]).length})</h2>
+    ${(i.images||[]).length ? `<div class="idea-imgs">${i.images.map((id,n)=>`<button onclick="openIdeaImage(${n})"><img data-idea-img="${id}" alt=""></button>`).join('')}</div>` : ''}
+    <div style="display:flex;gap:8px;margin-top:10px;">
+      <button class="btn primary" style="flex:1;" onclick="document.getElementById('ideaImageInput').click()">+ הוספת תמונות</button>
+      ${(i.images||[]).length ? `<button class="btn secondary" style="flex:1;" onclick="shareIdeaImages()">⬇️ שמירת כולן</button>` : ''}
+    </div>`;
 }
 function updateIdeaField(field, val){
   const i = state.socialIdeas.find(x=>x.id===ui.socialNoteId);
@@ -4559,7 +4583,7 @@ function closeIdeaNote(){
   clearTimeout(ideaSaveTimer);
   const i = state.socialIdeas.find(x=>x.id===ui.socialNoteId);
   // An idea left completely empty is dropped instead of cluttering the list.
-  if(i && !i.title.trim() && !i.script.trim()) state.socialIdeas = state.socialIdeas.filter(x=>x.id!==i.id);
+  if(i && !i.title.trim() && !i.script.trim() && !(i.images||[]).length) state.socialIdeas = state.socialIdeas.filter(x=>x.id!==i.id);
   saveState();
   ui.socialNoteId = null;
   render();
@@ -4580,8 +4604,166 @@ function deleteIdeaSwiped(id){
   if(!i) return;
   state.socialIdeas = state.socialIdeas.filter(x=>x.id!==id);
   saveState();
+  (i.images||[]).forEach(imgId=>ideaImgDelete(imgId).catch(()=>{}));
   render();
   dlvToast(`נמחק: ${i.title||'ללא כותרת'}`);
+}
+
+/* ---------- Social: idea images, stored as blobs in IndexedDB ---------- */
+const IDEA_IMG_DB = 'zman-idea-images';
+const ideaImgUrls = new Map();
+let ideaImgDbPromise = null;
+function ideaImgDb(){
+  if(!ideaImgDbPromise) ideaImgDbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDEA_IMG_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('images');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => { ideaImgDbPromise = null; reject(req.error); };
+  });
+  return ideaImgDbPromise;
+}
+async function ideaImgTx(mode, fn){
+  const db = await ideaImgDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('images', mode);
+    const out = fn(tx.objectStore('images'));
+    tx.oncomplete = () => resolve(out && 'result' in out ? out.result : undefined);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('השמירה נכשלה'));
+  });
+}
+const ideaImgPut = (id, blob) => ideaImgTx('readwrite', st => st.put(blob, id));
+const ideaImgGet = id => ideaImgTx('readonly', st => st.get(id));
+const ideaImgDelete = id => { const u = ideaImgUrls.get(id); if(u){ URL.revokeObjectURL(u); ideaImgUrls.delete(id); } return ideaImgTx('readwrite', st => st.delete(id)); };
+async function ideaImgUrl(id){
+  if(ideaImgUrls.has(id)) return ideaImgUrls.get(id);
+  const blob = await ideaImgGet(id);
+  if(!blob) return '';
+  const u = URL.createObjectURL(blob);
+  ideaImgUrls.set(id, u);
+  return u;
+}
+function hydrateIdeaImages(){
+  document.querySelectorAll('img[data-idea-img]').forEach(async el => {
+    try{ const u = await ideaImgUrl(el.dataset.ideaImg); if(u) el.src = u; }catch(e){}
+  });
+}
+function resizeImageToBlob(file){
+  return new Promise((resolve, reject) => {
+    const src = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('טעינת התמונה נכשלה')); };
+    img.onload = () => {
+      URL.revokeObjectURL(src);
+      const maxDim = 1920;
+      let w = img.naturalWidth, h = img.naturalHeight;
+      if(w > maxDim || h > maxDim){
+        if(w > h){ h = Math.round(h * maxDim / w); w = maxDim; } else { w = Math.round(w * maxDim / h); h = maxDim; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error('עיבוד התמונה נכשל')), 'image/jpeg', 0.88);
+    };
+    img.src = src;
+  });
+}
+async function handleIdeaImages(event){
+  const files = [...event.target.files];
+  event.target.value = '';
+  const idea = state.socialIdeas.find(x=>x.id===ui.socialNoteId);
+  if(!idea || !files.length) return;
+  dlvToast('מעלה תמונות...');
+  let added = 0;
+  for(const f of files){
+    try{
+      const blob = await resizeImageToBlob(f);
+      const id = uid();
+      await ideaImgPut(id, blob);
+      idea.images = [...(idea.images||[]), id];
+      added++;
+    }catch(e){ alert('שגיאה בהעלאת תמונה: ' + e.message); break; }
+  }
+  saveState();
+  if(ui.socialNoteId===idea.id) render();
+  if(added) dlvToast(`נוספו ${added} תמונות`);
+}
+function ideaImageFile(blob, n){ return new File([blob], `idea-${n+1}.jpg`, { type:'image/jpeg' }); }
+async function openIdeaImage(n){
+  const idea = state.socialIdeas.find(x=>x.id===ui.socialNoteId);
+  if(!idea || !idea.images || !idea.images[n]) return;
+  closeIdeaImage();
+  const el = document.createElement('div');
+  el.className = 'idea-viewer';
+  el.id = 'ideaViewer';
+  el.innerHTML = `<img alt="">
+    <div class="idea-viewer-bar">
+      <button onclick="closeIdeaImage()">✕ סגירה</button>
+      <span>${n+1} / ${idea.images.length}</span>
+      <button onclick="shareIdeaImages(${n})">⬇️ שמירה</button>
+      <button class="del" onclick="deleteIdeaImage(${n})">🗑️</button>
+    </div>`;
+  // Tap the left/right half of the picture to move between images.
+  el.querySelector('img').onclick = e => {
+    const goNext = e.clientX < window.innerWidth/2;
+    const next = n + (goNext ? 1 : -1);
+    if(next>=0 && next<idea.images.length) openIdeaImage(next);
+  };
+  document.body.appendChild(el);
+  try{ el.querySelector('img').src = await ideaImgUrl(idea.images[n]); }catch(e){}
+}
+function closeIdeaImage(){ const v = document.getElementById('ideaViewer'); if(v) v.remove(); }
+async function shareIdeaImages(only){
+  const idea = state.socialIdeas.find(x=>x.id===ui.socialNoteId);
+  if(!idea || !(idea.images||[]).length) return;
+  const ids = only===undefined ? idea.images : [idea.images[only]];
+  const files = [];
+  for(const [k,id] of ids.entries()){
+    const blob = await ideaImgGet(id).catch(()=>null);
+    if(blob) files.push(ideaImageFile(blob, only===undefined ? k : only));
+  }
+  if(!files.length) return;
+  // On the phone the share sheet offers "Save Image" to the photo library; elsewhere fall back to downloads.
+  if(navigator.canShare && navigator.canShare({ files })){
+    try{ await navigator.share({ files }); }catch(e){}
+    return;
+  }
+  files.forEach(f => {
+    const u = URL.createObjectURL(f);
+    const a = document.createElement('a');
+    a.href = u; a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(u), 1000);
+  });
+}
+function deleteIdeaImage(n){
+  const idea = state.socialIdeas.find(x=>x.id===ui.socialNoteId);
+  if(!idea) return;
+  closeIdeaImage();
+  showConfirm('למחוק את התמונה מהפתק?', () => {
+    const [id] = idea.images.splice(n,1);
+    saveState();
+    ideaImgDelete(id).catch(()=>{});
+    closeIdeaImage();
+    render();
+  });
+}
+async function ideaImagesAsDataUrls(){
+  const out = {};
+  for(const idea of state.socialIdeas){
+    for(const id of (idea.images||[])){
+      const blob = await ideaImgGet(id);
+      if(blob) out[id] = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+    }
+  }
+  return out;
+}
+async function restoreIdeaImages(map){
+  for(const [id, dataUrl] of Object.entries(map)){
+    if(typeof dataUrl!=='string' || !dataUrl.startsWith('data:image/')) continue;
+    const blob = await (await fetch(dataUrl)).blob();
+    await ideaImgPut(id, blob);
+  }
 }
 
 function render(){
@@ -4598,6 +4780,7 @@ function render(){
   else if(ui.view==='social') body = renderSocialView();
   else body = renderTasksTab();
   main.innerHTML = renderNavTabs() + body;
+  if(ui.view==='social' && ui.socialNoteId) hydrateIdeaImages();
 }
 
 /* ---------- Init ---------- */
