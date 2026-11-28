@@ -247,6 +247,12 @@ h3.sec{text-transform:none;font-size:13.5px;color:var(--muted)}
 .cd .dots{display:flex;gap:3px;height:6px}
 .cd .dots i{width:6px;height:6px;border-radius:50%}
 i.shimon{background:var(--shimon)}i.aviya{background:var(--aviya)}i.both{background:var(--accent)}
+.cd.hol .n{color:#a87a12}
+.cd.hol.major .n{background:#fbf0d4;color:#8a6208;font-weight:800}
+.cd.today.hol .n,.cd.today.hol.major .n{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff}
+.cd .dots i.h{background:#c99a2e}
+.ev.hol .evt{background:#fbf0d4;color:#8a6208;font-size:18px}
+.hebd{font-size:12.5px;color:var(--muted);margin:-4px 4px 8px}
 .evl .empty{padding:18px}
 .ev{display:flex;align-items:stretch;gap:12px;width:100%;border:0;background:none;text-align:right;padding:12px 14px;border-bottom:1px solid var(--line)}
 .ev:last-child{border-bottom:0}
@@ -414,7 +420,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "971005983452",
   appId: "1:971005983452:web:357b44270fe013ce72d219",
 };
-const APP_VERSION = '3.3';
+const APP_VERSION = '3.4';
 /* התראות (נפנוף 👋): מפתח VAPID מ־Firebase וכתובת השולח ב־Cloudflare. כל עוד ריקים, הכפתור מוסתר. */
 const PUSH = { vapidKey: 'BJ0FiPH6K_Bs5k9eV-KiIdgCQboGRDXX-vm9n1rnqWzCvNNl6CYCrdjpxDhhXmMaLqiAV1FQfDPUyConKBROgK8', url: 'https://bayit-push.shimonsharon985.workers.dev/' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -1156,6 +1162,65 @@ function evRow(e, showDate){
     <span class="evt">${e.time ? `<b>${e.time}</b>` : '<small>📅</small>'}</span>
     <span class="evb"><span class="evn">${esc(e.title)}${yrs}</span><span class="evm">${showDate ? `${DAY_NAMES[wdOf(showDate)]} ${dm(showDate)} · ` : ''}${w.label}${e.repeat && e.repeat!=='none' ? ' · 🔁 '+REPEAT[e.repeat] : ''}${e.note ? ' · 📝' : ''}</span></span></button>`;
 }
+/* חגים יהודיים (לפי לוח ישראל), מחושבים מהלוח העברי של הדפדפן, בלי שירות חיצוני */
+const HEB_FMT = new Intl.DateTimeFormat('en-u-ca-hebrew', {timeZone:'UTC', day:'numeric', month:'long'});
+const HEB_HE = new Intl.DateTimeFormat('he-u-ca-hebrew', {timeZone:'UTC', day:'numeric', month:'long', year:'numeric'});
+const hebOf = id => { const parts = HEB_FMT.formatToParts(new Date(id+'T12:00:00Z'));
+  return {m:parts.find(x=>x.type==='month').value, d:+parts.find(x=>x.type==='day').value}; };
+const hebLabel = id => { try{ return HEB_HE.format(new Date(id+'T12:00:00Z')); }catch(e){ return ''; } };
+const _holCache = {};
+function holidayOf(id){
+  if(id in _holCache) return _holCache[id];
+  let r = null;
+  try{
+    const {m, d} = hebOf(id), w = wdOf(id);   // w: 0=ראשון ... 6=שבת
+    const adar = m === 'Adar' || m === 'Adar II';
+    const H = (name, major) => ({name, major:!!major});
+    if(m==='Tishri'){
+      if(d===1||d===2) r = H('ראש השנה', 1);
+      else if((d===3 && w!==6) || (d===4 && w===0)) r = H('צום גדליה');
+      else if(d===9) r = H('ערב יום כיפור');
+      else if(d===10) r = H('יום כיפור', 1);
+      else if(d===14) r = H('ערב סוכות');
+      else if(d===15) r = H('סוכות', 1);
+      else if(d>=16 && d<=20) r = H('חול המועד סוכות');
+      else if(d===21) r = H('הושענא רבה');
+      else if(d===22) r = H('שמחת תורה', 1);
+    }
+    else if(m==='Tevet' && d===10) r = H('עשרה בטבת');
+    else if(m==='Shevat' && d===15) r = H('ט״ו בשבט');
+    else if(adar && ((d===13 && w!==6) || (d===11 && w===4))) r = H('תענית אסתר');
+    else if(adar && d===14) r = H('פורים', 1);
+    else if(adar && d===15) r = H('שושן פורים');
+    else if(m==='Nisan'){
+      if(d===14) r = H('ערב פסח');
+      else if(d===15) r = H('פסח', 1);
+      else if(d>=16 && d<=20) r = H('חול המועד פסח');
+      else if(d===21) r = H('שביעי של פסח', 1);
+      else if((d===27 && w!==5 && w!==0) || (d===26 && w===4) || (d===28 && w===1)) r = H('יום השואה');
+    }
+    else if(m==='Iyar'){
+      if((d===2 && w===3) || (d===3 && w===3) || (d===4 && w===2) || (d===5 && w===1)) r = H('יום הזיכרון');
+      else if(((d===3||d===4) && w===4) || (d===5 && w===3) || (d===6 && w===2)) r = H('יום העצמאות', 1);
+      else if(d===18) r = H('ל״ג בעומר');
+      else if(d===28) r = H('יום ירושלים');
+    }
+    else if(m==='Sivan' && d===5) r = H('ערב שבועות');
+    else if(m==='Sivan' && d===6) r = H('שבועות', 1);
+    else if(m==='Tamuz' && ((d===17 && w!==6) || (d===18 && w===0))) r = H('צום י״ז בתמוז');
+    else if(m==='Av' && ((d===9 && w!==6) || (d===10 && w===0))) r = H('תשעה באב');
+    else if(m==='Av' && d===15) r = H('ט״ו באב');
+    else if(m==='Elul' && d===29) r = H('ערב ראש השנה');
+    if(!r){ // חנוכה: 8 ימים מכ״ה בכסלו
+      for(let k=0; k<8; k++){ const h = k ? hebOf(addDays(id, -k)) : {m, d}; if(h.m==='Kislev' && h.d===25){ r = H(`חנוכה · יום ${k+1}`); break; } }
+    }
+  }catch(e){ r = null; }
+  return _holCache[id] = r;
+}
+function holRow(h, showDate){
+  return `<div class="ev hol"><span class="evt">${h.major ? '✡️' : '🕎'}</span>
+    <span class="evb"><span class="evn">${h.name}</span><span class="evm">${showDate ? `${DAY_NAMES[wdOf(showDate)]} ${dm(showDate)} · ${hebLabel(showDate)}` : 'חג'}</span></span></div>`;
+}
 function paintCal(){
   const body = $('#body');
   if(S.eventsDenied){ body.innerHTML = `<div class="card"><div class="empty"><div class="big">🔒</div><b>היומן ייפתח בקרוב</b><div class="small" style="margin-top:6px">צריך לעדכן הרשאה בשרת.</div></div></div>`; return; }
@@ -1168,12 +1233,14 @@ function paintCal(){
   for(let i=1; i<=days; i++){
     const id = `${S.calMonth}-${pad(i)}`, evs = eventsOn(id);
     const dots = [...new Set(evs.map(e => (WHO[e.who]||WHO.both).cls))].map(c => `<i class="${c}"></i>`).join('');
-    cells += `<button class="cd ${id===S.dayId?'today':''} ${id===S.calSel?'sel':''}" data-act="calDay" data-v="${id}"><span class="n">${i}</span><span class="dots">${dots}</span></button>`;
+    const hol = holidayOf(id);
+    cells += `<button class="cd ${id===S.dayId?'today':''} ${id===S.calSel?'sel':''} ${hol?(hol.major?'hol major':'hol'):''}" data-act="calDay" data-v="${id}"><span class="n">${i}</span><span class="dots">${hol?'<i class="h"></i>':''}${dots}</span></button>`;
   }
   const sel = S.calSel, selEvs = eventsOn(sel), sx = il(new Date(sel+'T12:00:00Z').getTime());
   // בקרוב: 14 הימים הבאים
   const upcoming = [];
-  for(let k=0; k<14 && upcoming.length<12; k++){ const id = addDays(S.dayId, k); if(id === sel) continue; for(const e of eventsOn(id)) upcoming.push([id, e]); }
+  for(let k=0; k<14 && upcoming.length<12; k++){ const id = addDays(S.dayId, k); if(id === sel) continue; const h = holidayOf(id); if(h) upcoming.push([id, null, h]); for(const e of eventsOn(id)) upcoming.push([id, e]); }
+  const selHol = holidayOf(sel);
   body.innerHTML = `
   <div class="card cal">
     <div class="calh"><button class="mbtn" data-act="calMonth" data-v="-1" aria-label="חודש קודם">›</button>
@@ -1181,12 +1248,13 @@ function paintCal(){
       <button class="mbtn" data-act="calMonth" data-v="1" aria-label="חודש הבא">‹</button></div>
     ${S.calMonth !== S.dayId.slice(0,7) ? `<button class="link-btn" style="display:block;margin:-6px auto 4px" data-act="calToday">חזרה להיום</button>` : ''}
     <div class="calg">${DAY_SHORT.map(n => `<span class="cw">${n}</span>`).join('')}${cells}</div>
-    <div class="legend" style="margin-top:10px"><span><i style="background:var(--shimon)"></i>שמעון</span><span><i style="background:var(--aviya)"></i>אביה</span><span><i style="background:var(--accent)"></i>משפחה</span></div>
+    <div class="legend" style="margin-top:10px"><span><i style="background:var(--shimon)"></i>שמעון</span><span><i style="background:var(--aviya)"></i>אביה</span><span><i style="background:var(--accent)"></i>משפחה</span><span><i style="background:#c99a2e"></i>חג</span></div>
   </div>
   <div class="row-sb" style="margin:6px 4px 8px"><h3 class="sec" style="margin:0">${sel===S.dayId?'היום · ':''}יום ${DAY_NAMES[sx.wd]}, ${sx.d} ב${MONTHS[sx.m-1]}</h3>
     <button class="pill me" data-act="evNew" data-v="${sel}">＋ אירוע</button></div>
-  <div class="list evl">${selEvs.length ? selEvs.map(e => evRow(e)).join('') : `<div class="empty small">אין אירועים ביום הזה</div>`}</div>
-  ${upcoming.length ? `<h3 class="sec">בקרוב</h3><div class="list evl">${upcoming.map(([id,e]) => evRow(e, id)).join('')}</div>` : ''}`;
+  <div class="hebd">${hebLabel(sel)}</div>
+  <div class="list evl">${selHol ? holRow(selHol) : ''}${selEvs.length ? selEvs.map(e => evRow(e)).join('') : selHol ? '' : `<div class="empty small">אין אירועים ביום הזה</div>`}</div>
+  ${upcoming.length ? `<h3 class="sec">בקרוב</h3><div class="list evl">${upcoming.map(([id,e,h]) => h ? holRow(h, id) : evRow(e, id)).join('')}</div>` : ''}`;
 }
 function eventSheet(ev, presetDate){
   const isNew = !ev;
