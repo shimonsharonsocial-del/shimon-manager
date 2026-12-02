@@ -583,6 +583,40 @@ function defaultState(){
     deliveryLastTown:DELIVERY_TOWNS[0], socialIdeas:[]
   };
 }
+// One-time fix: Shaarei Tikva packages delivered on 1.12.2026 (sent to the office as extras) before the town existed in the app.
+// Tagged so it never runs twice, also not after restoring a backup that already has them.
+const DLV_FIX_ST_20261201 = 'st-2026-12-01';
+let dlvFixJustApplied = false;
+function dlvApplyShaareiTikvaFix(st){
+  st.appliedFixes = Array.isArray(st.appliedFixes) ? st.appliedFixes : [];
+  if(st.appliedFixes.includes(DLV_FIX_ST_20261201)) return;
+  st.appliedFixes.push(DLV_FIX_ST_20261201);
+  dlvFixJustApplied = true;
+  if(st.deliveryItems.some(i=>i.fixTag===DLV_FIX_ST_20261201)) return;
+  // Only a device that already holds delivery data is the user's real one.
+  if(!st.deliveryLists.length && !st.deliveryUpdates.length) return;
+  const day = '2026-12-01';
+  let list = st.deliveryLists.find(l=>l.date===day);
+  if(!list){
+    // A history entry for that day, kept older than the current list so the current list stays current.
+    const times = st.deliveryLists.map(l=>l.createdAt || Date.parse(l.date) || 0);
+    let at = new Date(2026, 11, 1, 20, 0).getTime();
+    if(times.length && at >= Math.max(...times)) at = Math.max(...times) - 1;
+    list = { id:uid(), date:day, createdAt:at };
+    st.deliveryLists.push(list);
+  }
+  const town = 'שערי תקווה';
+  const order = DELIVERY_DEFAULT_ROUTE[town];
+  const routeOf = name => { const r = st.deliveryRouteStreets.find(x=>x.town===town && x.name===name); return r ? r.order : order.indexOf(name); };
+  const rows = [['סלע','3',true,'כיסא'],['אביבים','4',true,'פוקס'],['ברקת','15',false,''],['ברקת','66',false,''],['ברקת','75',false,''],['ברקת','94',false,''],['ברקת','101',true,'כיסא נינג׳ה'],['ברקת','104',false,''],['יהלום','25',true,'ארגז ענק שמאל למטה'],['יהלום','33',false,''],['יהלום','57',false,''],['יהלום','69',false,''],['אפוד','14',false,''],['אפוד','24',false,''],['אפוד','24',false,''],['אפוד','24',false,''],['אפוד','26',true,'נינג׳ה קטן'],['אבנט','4',true,'גדול שמאל למעלה']];
+  rows.sort((a,b)=> routeOf(a[0])-routeOf(b[0]) || parseInt(a[1],10)-parseInt(b[1],10));
+  const start = st.deliveryItems.filter(i=>i.listId===list.id).length;
+  const now = new Date(2026, 11, 1, 20, 0).getTime();
+  rows.forEach(([street, house, large, note], k)=>{
+    st.deliveryItems.push({ id:uid(), listId:list.id, town, street, houseNumber:house, large, double:false, note, status:'extra',
+      position:start+k, manualOrder:false, createdAt:now+k, updatedAt:now+k, fixTag:DLV_FIX_ST_20261201 });
+  });
+}
 function migrateDeliverySchema(st){
   ['deliveryUpdates','deliveryExpenses','deliveryLists','deliveryItems','socialIdeas'].forEach(k=>{ if(!Array.isArray(st[k])) st[k] = []; });
   if(!Array.isArray(st.deliveryRouteStreets) || !st.deliveryRouteStreets.length) st.deliveryRouteStreets = defaultDeliveryRoute();
@@ -592,6 +626,7 @@ function migrateDeliverySchema(st){
       DELIVERY_DEFAULT_ROUTE[town].forEach((name,order)=>st.deliveryRouteStreets.push({ id:uid(), town, name, order }));
   });
   if(!DELIVERY_TOWNS.includes(st.deliveryLastTown)) st.deliveryLastTown = DELIVERY_TOWNS[0];
+  dlvApplyShaareiTikvaFix(st);
 }
 
 /* ---------- Finance schema v2: credit cycles, recurring series, future-dated flows ---------- */
@@ -4821,7 +4856,7 @@ if(state.recurringTasks.length){
   generateRecurringInstances();
   saveState();
 }
-if(processFinanceRecurring()) saveState();
+if(processFinanceRecurring() || dlvFixJustApplied) saveState();
 applyTheme();
 render();
 document.addEventListener('visibilitychange', () => {
