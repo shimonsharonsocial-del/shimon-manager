@@ -447,6 +447,7 @@
   .dlv-addr{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:15px;font-weight:800;line-height:1.3;}
   .dlv-town{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;background:var(--primary-tint);color:var(--primary);white-space:nowrap;}
   .dlv-town.town-1{background:var(--text);color:var(--surface);}
+  .dlv-town.town-2{background:var(--success-tint);color:var(--success);}
   .dlv-state{font-size:11.5px;font-weight:700;color:var(--text-muted);}
   .dlv-row.status-delivered .dlv-state{color:var(--success);}
   .dlv-row.status-failed .dlv-state{color:var(--danger);}
@@ -529,10 +530,11 @@ const CREDIT_UI_ENABLED = false;
 // set to true to bring them back.
 const RECURRING_FINANCE_ENABLED = false;
 const DELIVERY_RATE = 9.5;
-const DELIVERY_TOWNS = ['אלקנה','עץ אפרים'];
+const DELIVERY_TOWNS = ['אלקנה','עץ אפרים','שערי תקווה'];
 const DELIVERY_DEFAULT_ROUTE = {
   'אלקנה': ['בנות ירושלים','כרמל','אילות השדה','ספיר 14','אל אף נקודת חלוקה (אדני פז)','שיר השירים','אהלי קידר','אפיקי מים','גבעת לבונה','הרי בשמים','חבצלת השרון','חרמון','שניר','שלטי גיבורים','אלף המגן','שושנת העמקים','שומרי החומות','רשפי אש','צרור המור','פלח הרימון','ערוגות הבושם','מגדל הלבנון','טורי זהב','מגדל דוד','סמדר','תאנה','תפוח','הר גלעד','מישרים','עורי צפון','חוט השני','מים חיים','הכרם','ארזים','שושנים','ניצנים'],
-  'עץ אפרים': ['שקמה','אלה','דולב','ארז','שיטה','דקל','אשל','ברוש','אורן','זית','תמר','תאנה','רימון','אלון','עמק הצבאים','חרוב']
+  'עץ אפרים': ['שקמה','אלה','דולב','ארז','שיטה','דקל','אשל','ברוש','אורן','זית','תמר','תאנה','רימון','אלון','עמק הצבאים','חרוב'],
+  'שערי תקווה': ['עופרים','צבאים','איילים','ענבר','סלע','בזלת','גרניט','חלמיש','חרסית','דגניה','אביבים','דן','כנרת','נגבה','תל חי','דפנה','ביריה','הררית','ברקת','אודם','תאנה','זית','שקד','אורן','רקפת','אירוס','צבעוני','כלנית','חושן','יהלום','ספיר','אפוד','אבנט']
 };
 // Elkana route along Shir HaShirim, in driving order. Each landmark is a side street; odd/even are the
 // Shir HaShirim house numbers between it and the next landmark. Edit this table to change the route.
@@ -582,6 +584,11 @@ function defaultState(){
 function migrateDeliverySchema(st){
   ['deliveryUpdates','deliveryExpenses','deliveryLists','deliveryItems','socialIdeas'].forEach(k=>{ if(!Array.isArray(st[k])) st[k] = []; });
   if(!Array.isArray(st.deliveryRouteStreets) || !st.deliveryRouteStreets.length) st.deliveryRouteStreets = defaultDeliveryRoute();
+  // A town added to the app later gets its default street order; towns the user already arranged are left alone.
+  DELIVERY_TOWNS.forEach(town=>{
+    if(!st.deliveryRouteStreets.some(x=>x.town===town))
+      DELIVERY_DEFAULT_ROUTE[town].forEach((name,order)=>st.deliveryRouteStreets.push({ id:uid(), town, name, order }));
+  });
   if(!DELIVERY_TOWNS.includes(st.deliveryLastTown)) st.deliveryLastTown = DELIVERY_TOWNS[0];
 }
 
@@ -3948,7 +3955,7 @@ function dlvStreetOrder(orderMap, i){
 // Elkana: streets placed before the Shir HaShirim route in "סדר רחובות" (בנות ירושלים, כרמל, אילות השדה, ספיר 14)
 // come first, then the mapped Shir HaShirim route, then other Elkana addresses; other towns come after.
 function dlvRouteGroup(i, slot, orderMap, shirStart){
-  if(i.town!=='אלקנה') return 3;
+  if(i.town!=='אלקנה') return 2 + Math.max(1, DELIVERY_TOWNS.indexOf(i.town)); // each other town in its own block, in town order
   if(slot) return 1;
   return dlvStreetOrder(orderMap, i) < shirStart ? 0 : 2;
 }
@@ -3979,7 +3986,9 @@ function dlvRowHtml(i){
 function dlvSummaryHtml(listId){
   const items = state.deliveryItems.filter(i=>i.listId===listId);
   const done = items.filter(i=>i.status==='delivered' || i.status==='extra').length;
-  return `סה"כ ברשימה: <b>${items.length}</b> · בוצעו: <b>${done}</b>`;
+  const extra = items.filter(i=>i.status==='extra').length;
+  const left = items.filter(i=>!i.status || i.status==='pending').length;
+  return `סה"כ ברשימה: <b>${items.length}</b> · בוצעו: <b>${done}</b> · נשארו: <b>${left}</b> · <span style="color:var(--warning);">נוספים: <b style="color:var(--warning);">${extra}</b></span>`;
 }
 function renderDeliveryList(){
   const current = dlvCurrentList();
