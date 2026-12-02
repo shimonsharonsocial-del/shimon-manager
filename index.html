@@ -403,6 +403,16 @@
   }
   .dlv-title{font-size:17px;font-weight:800;margin:0 0 6px;}
   .dlv-summary{font-size:14px;color:var(--text-muted);margin:0 0 12px;}
+  .dlv-summary.sticky{position:sticky;top:var(--topbar-h,0px);z-index:9;margin:0 -16px 12px;padding:9px 16px;
+    background:color-mix(in srgb, var(--bg) 94%, transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border);}
+  .dlv-summary.sticky{display:flex;align-items:center;gap:6px;padding-top:6px;padding-bottom:6px;}
+  .dlv-summary.sticky #dlvSummary{flex:1;min-width:0;line-height:1.45;}
+  .dlv-fab{flex-shrink:0;width:40px;height:36px;border-radius:10px;border:1.5px solid var(--border);background:var(--surface);color:var(--text);
+    font-size:17px;display:flex;align-items:center;justify-content:center;padding:0;}
+  .dlv-fab.hidden{display:none;}
+  .dlv-row.flash .dlv-row-inner{animation:dlvFlash 1.4s ease;}
+  @keyframes dlvFlash{0%,60%{box-shadow:0 0 0 4px var(--primary);}100%{box-shadow:none;}}
   .dlv-summary b{color:var(--text);}
   .dlv-history-row{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:13px 14px;margin-bottom:8px;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);font-size:15px;font-weight:700;text-align:start;}
   .dlv-history-row span:last-child{font-size:13px;color:var(--text-muted);font-weight:600;}
@@ -4041,13 +4051,40 @@ function renderDeliveryList(){
     </div>
     ${isPast ? `<div class="dlv-warning" style="margin:0 0 12px;">אתה צופה ברשימה מ-${dlvDateFull(list.date)}. <button type="button" class="text-btn small" onclick="setDeliveryList('')">חזרה לרשימה הנוכחית</button></div>` : ''}
     <h2 class="dlv-title">מאחורה ברכב${isPast ? ' – '+dlvDateFull(list.date) : ''}</h2>
-    <div class="dlv-summary" id="dlvSummary">${dlvSummaryHtml(list.id)}</div>
+    <div class="dlv-summary sticky">
+      <span id="dlvSummary">${dlvSummaryHtml(list.id)}</span>
+      <button type="button" id="dlvFabLast" class="dlv-fab ${dlvLastMarked(list.id)?'':'hidden'}" onclick="dlvJumpToLastMarked()" title="לשורה האחרונה שסומנה" aria-label="לשורה האחרונה שסומנה">📍</button>
+      <button type="button" id="dlvFabTop" class="dlv-fab hidden" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="לראש העמוד" aria-label="לראש העמוד">⬆️</button>
+    </div>
     <button class="btn primary dlv-big-btn" onclick="openDlvItemForm()">+ הוסף לרכב</button>
     <div id="dlvRows">${items.map(dlvRowHtml).join('')}</div>
     ${items.length ? '' : '<div class="empty">הרשימה ריקה.</div>'}
     ${items.length>1 ? `<div style="text-align:center;margin-top:14px;"><button class="text-btn small" onclick="dlvResetOrder('${list.id}')">סידור מחדש לפי סדר הרחובות</button></div>` : ''}
   `;
 }
+// The package marked most recently; for marks made before this was tracked, the lowest marked row in the list.
+function dlvLastMarked(listId){
+  const marked = dlvListItems(listId).filter(i=>i.status && i.status!=='pending');
+  if(!marked.length) return null;
+  const timed = marked.filter(i=>i.statusAt);
+  return timed.length ? timed.reduce((a,b)=> b.statusAt>a.statusAt ? b : a) : marked[marked.length-1];
+}
+function dlvJumpToLastMarked(){
+  const item = dlvLastMarked(dlvViewedList().id);
+  const row = item && document.querySelector(`.dlv-row[data-id="${item.id}"]`);
+  if(!row) return;
+  row.scrollIntoView({ block:'center', behavior:'smooth' });
+  row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+}
+// Keeps the frozen summary line just under the sticky top bar, and shows the "to top" button once scrolled down.
+function dlvUpdateScrollUi(){
+  const bar = document.querySelector('.topbar');
+  if(bar) document.documentElement.style.setProperty('--topbar-h', bar.offsetHeight+'px');
+  const top = document.getElementById('dlvFabTop');
+  if(top) top.classList.toggle('hidden', window.scrollY < 300);
+}
+window.addEventListener('scroll', dlvUpdateScrollUi, { passive:true });
+window.addEventListener('resize', dlvUpdateScrollUi);
 function setDeliveryList(id){ ui.deliveryListId = id || null; closeModal(); render(); }
 function openDlvHistory(){
   const current = dlvCurrentList();
@@ -4136,7 +4173,10 @@ function dlvSetStatus(id, status){
   if(!item) return;
   item.status = status;
   item.updatedAt = Date.now();
+  item.statusAt = status==='pending' ? null : item.updatedAt;
   dlvSave();
+  const fab = document.getElementById('dlvFabLast');
+  if(fab) fab.classList.toggle('hidden', !dlvLastMarked(item.listId));
   const row = document.querySelector(`.dlv-row[data-id="${id}"]`);
   if(row) row.outerHTML = dlvRowHtml(item);
   const summary = document.getElementById('dlvSummary');
@@ -4848,6 +4888,7 @@ function render(){
   else if(ui.view==='social') body = renderSocialView();
   else body = renderTasksTab();
   main.innerHTML = renderNavTabs() + body;
+  dlvUpdateScrollUi();
   if(ui.view==='social' && ui.socialNoteId) hydrateIdeaImages();
 }
 
