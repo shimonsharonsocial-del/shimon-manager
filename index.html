@@ -406,9 +406,9 @@
   .dlv-summary.sticky{position:sticky;top:var(--topbar-h,0px);z-index:9;margin:0 -16px 12px;padding:9px 16px;
     background:color-mix(in srgb, var(--bg) 94%, transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
     border-bottom:1px solid var(--border);}
-  .dlv-summary.sticky{display:flex;align-items:center;gap:6px;padding-top:6px;padding-bottom:6px;}
-  .dlv-summary.sticky #dlvSummary{flex:1;min-width:0;line-height:1.45;}
-  .dlv-fab{flex-shrink:0;width:40px;height:36px;border-radius:10px;border:1.5px solid var(--border);background:var(--surface);color:var(--text);
+  .dlv-summary.sticky{display:flex;align-items:center;gap:4px;padding-top:6px;padding-bottom:6px;}
+  .dlv-summary.sticky #dlvSummary{flex:1;min-width:0;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;letter-spacing:-.2px;}
+  .dlv-fab{flex-shrink:0;width:34px;height:34px;border-radius:10px;border:1.5px solid var(--border);background:var(--surface);color:var(--text);
     font-size:17px;display:flex;align-items:center;justify-content:center;padding:0;}
   .dlv-fab.hidden{display:none;}
   .dlv-row.flash .dlv-row-inner{animation:dlvFlash 1.4s ease;}
@@ -4038,7 +4038,7 @@ function dlvSummaryHtml(listId){
   const extra = items.filter(i=>i.status==='extra').length;
   // "Not available" packages are still in the car, so they count as left.
   const left = items.filter(i=>!i.status || i.status==='pending' || i.status==='unavailable').length;
-  return `סה"כ ברשימה: <b>${items.length}</b> · בוצעו: <b>${done}</b> · נשארו: <b>${left}</b> · <span style="color:var(--warning);">נוספים: <b style="color:var(--warning);">${extra}</b></span>`;
+  return `סה"כ: <b>${items.length}</b> | בוצעו: <b>${done}</b> | נשארו: <b>${left}</b> | <span style="color:var(--warning);">נוספים: <b style="color:var(--warning);">${extra}</b></span>`;
 }
 function renderDeliveryList(){
   const current = dlvCurrentList();
