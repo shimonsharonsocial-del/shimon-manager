@@ -4125,6 +4125,12 @@ function dlvResetList(){
 function dlvStreets(town){
   return state.deliveryRouteStreets.filter(s=>s.town===town).sort((a,b)=>a.order-b.order);
 }
+// Streets driven from the high house numbers down: within these, larger numbers come first.
+const DELIVERY_DESC_STREETS = {
+  'אלקנה': ['טורי זהב','טורי הזהב','תאנה','מים חיים','שושנים'],
+  'עץ אפרים': ['דולב','גיבורי ישראל','ארז','אורן','אלון','חרוב']
+};
+function dlvDescStreet(i){ return (DELIVERY_DESC_STREETS[i.town]||[]).includes(i.street); }
 function dlvRouteComparator(){
   const order = new Map(state.deliveryRouteStreets.map(s=>[`${s.town}|${s.name}`, s.order]));
   const shirStart = Math.min(...dlvStreets('אלקנה').filter(s=>s.name===DLV_SHIR_STREET || dlvLandmarkIndex('אלקנה', s.name)!==-1).map(s=>s.order), Infinity);
@@ -4140,9 +4146,11 @@ function dlvRouteComparator(){
       const oa = dlvStreetOrder(order, a), ob = dlvStreetOrder(order, b);
       if(oa!==ob) return oa<ob ? -1 : 1;
     }
+    // a and b share a street here, so one check decides the direction.
+    const dir = (a.street===b.street && a.town===b.town && dlvDescStreet(a)) ? -1 : 1;
     const hd = houseNum(a.houseNumber) - houseNum(b.houseNumber);
-    if(hd) return hd;
-    return String(a.houseNumber||'').localeCompare(String(b.houseNumber||''), 'he');
+    if(hd) return hd*dir;
+    return String(a.houseNumber||'').localeCompare(String(b.houseNumber||''), 'he')*dir;
   };
 }
 // Slots an item in by route order, using only packages that were not dragged by hand as anchors,
