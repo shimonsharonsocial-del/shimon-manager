@@ -471,6 +471,8 @@
   .dlv-house-row>div{flex:1;min-width:0;}
   .dlv-large-btn{flex-shrink:0;height:46px;padding:0 13px;border:1.5px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text);font-size:14px;font-weight:700;}
   .dlv-large-btn.on{background:var(--primary-tint);border-color:var(--primary);color:var(--primary);}
+  .dlv-large-btn.double.on{background:var(--danger-tint);border-color:var(--danger);color:var(--danger);}
+  .dlv-row.double .dlv-row-inner{outline:2px solid var(--danger);outline-offset:-1px;}
   .dlv-submit{width:100%;padding:15px;font-size:16px;margin-top:16px;}
   .dlv-close{width:100%;margin-top:8px;}
   .dlv-update-table{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:var(--shadow);margin-bottom:20px;overflow:hidden;}
@@ -3963,7 +3965,7 @@ function dlvRowHtml(i){
   const stateText = { delivered:'✓ נמסר', extra:'✉️ נמסר ונשלח בוואטסאפ', failed:'✕ כשל', unavailable:'👎🏼 לא זמין' }[i.status];
   const slot = dlvElkanaSlot(i);
   const meta = [stateText, slot && slot.approx ? 'מיקום משוער' : ''].filter(Boolean).join(' · ');
-  return `<div class="dlv-row status-${i.status}" data-id="${i.id}">
+  return `<div class="dlv-row status-${i.status}${i.double?' double':''}" data-id="${i.id}">
     <div class="dlv-del" aria-hidden="true"><span>🗑️ מחיקה</span><span>🗑️ מחיקה</span></div>
     <div class="dlv-row-inner">
     <button type="button" class="dlv-handle" title="גרור לשינוי סדר">⠿</button>
@@ -3972,6 +3974,7 @@ function dlvRowHtml(i){
         <span class="dlv-town town-${DELIVERY_TOWNS.indexOf(i.town)}">${escapeHtml(i.town)}</span>
         <span>${escapeHtml(i.street)}${i.houseNumber ? ' '+escapeHtml(i.houseNumber) : ''}</span>
         ${i.large ? '<span title="ארגז גדול">📦</span>' : ''}
+        ${i.double ? '<span title="חבילה כפולה / איסוף">🔁</span>' : ''}
       </div>
       ${i.note ? `<div class="dlv-item-note">${escapeHtml(i.note)}</div>` : ''}
       ${meta ? `<div class="dlv-state">${meta}</div>` : ''}
@@ -4120,9 +4123,9 @@ let dlvLastAddAt = 0;
 function openDlvItemForm(itemId, draft){
   const item = itemId ? state.deliveryItems.find(i=>i.id===itemId) : null;
   const d = draft || (item
-    ? { town:item.town, street:item.street, house:item.houseNumber, large:item.large, note:item.note||'' }
-    : { town:state.deliveryLastTown, street:'', house:'', large:false, note:'' });
-  dlvForm = { itemId:item?item.id:null, town:d.town, large:!!d.large };
+    ? { town:item.town, street:item.street, house:item.houseNumber, large:item.large, double:item.double, note:item.note||'' }
+    : { town:state.deliveryLastTown, street:'', house:'', large:false, double:false, note:'' });
+  dlvForm = { itemId:item?item.id:null, town:d.town, large:!!d.large, double:!!d.double };
   showModal(`
     <h2>${item ? 'עריכת משלוח' : 'הוספת משלוח'}</h2>
     <form onsubmit="event.preventDefault(); dlvSubmitItem()" autocomplete="off">
@@ -4140,6 +4143,7 @@ function openDlvItemForm(itemId, draft){
           <input type="text" id="dlvHouseInput" inputmode="numeric" value="${escapeHtml(d.house||'')}" autocomplete="off" autocorrect="off" enterkeyhint="done">
         </div>
         <button type="button" id="dlvLargeBtn" class="dlv-large-btn ${d.large?'on':''}" onclick="dlvToggleLarge()" title="ארגז גדול" aria-label="ארגז גדול">📦</button>
+        <button type="button" id="dlvDoubleBtn" class="dlv-large-btn double ${d.double?'on':''}" onclick="dlvToggleDouble()" title="חבילה כפולה / איסוף" aria-label="חבילה כפולה או איסוף">🔁</button>
       </div>
       <label>הערה</label>
       <input type="text" id="dlvNoteInput" value="${escapeHtml(d.note||'')}" placeholder="איך נראה הארגז, קומה..." autocomplete="off">
@@ -4156,6 +4160,10 @@ function dlvSetFormTown(town){
   dlvForm.town = town;
   document.querySelectorAll('#dlvTownTabs .tab').forEach(b=>b.classList.toggle('active', b.dataset.town===town));
   dlvRenderSuggest();
+}
+function dlvToggleDouble(){
+  dlvForm.double = !dlvForm.double;
+  document.getElementById('dlvDoubleBtn').classList.toggle('on', dlvForm.double);
 }
 function dlvToggleLarge(){
   dlvForm.large = !dlvForm.large;
@@ -4189,7 +4197,7 @@ function dlvPickShir(){
 }
 function dlvReadDraft(){
   return {
-    itemId:dlvForm.itemId, town:dlvForm.town, large:dlvForm.large,
+    itemId:dlvForm.itemId, town:dlvForm.town, large:dlvForm.large, double:!!dlvForm.double,
     street:dlvNorm(document.getElementById('dlvStreetInput').value),
     house:dlvNorm(document.getElementById('dlvHouseInput').value),
     note:dlvNorm(document.getElementById('dlvNoteInput').value)
@@ -4218,7 +4226,7 @@ function dlvCommitItem(draft){
     const item = state.deliveryItems.find(i=>i.id===draft.itemId);
     if(!item){ closeModal(); return; }
     const moved = item.town!==draft.town || item.street!==draft.street || item.houseNumber!==draft.house;
-    Object.assign(item, { town:draft.town, street:draft.street, houseNumber:draft.house, large:draft.large, note:draft.note||'', updatedAt:now });
+    Object.assign(item, { town:draft.town, street:draft.street, houseNumber:draft.house, large:draft.large, double:!!draft.double, note:draft.note||'', updatedAt:now });
     if(moved){
       item.manualOrder = false;
       dlvPlaceItem(item);
@@ -4232,7 +4240,7 @@ function dlvCommitItem(draft){
   if(now-dlvLastAddAt < 500) return;
   const list = dlvViewedList();
   dlvLastAddAt = now;
-  const item = { id:uid(), listId:list.id, town:draft.town, street:draft.street, houseNumber:draft.house, large:draft.large, note:draft.note||'', status:'pending', position:0, manualOrder:false, createdAt:now, updatedAt:now };
+  const item = { id:uid(), listId:list.id, town:draft.town, street:draft.street, houseNumber:draft.house, large:draft.large, double:!!draft.double, note:draft.note||'', status:'pending', position:0, manualOrder:false, createdAt:now, updatedAt:now };
   state.deliveryItems.push(item);
   dlvPlaceItem(item);
   state.deliveryLastTown = draft.town;
@@ -4245,6 +4253,8 @@ function dlvCommitItem(draft){
   document.getElementById('dlvSuggest').innerHTML = '';
   dlvForm.large = false;
   document.getElementById('dlvLargeBtn').classList.remove('on');
+  dlvForm.double = false;
+  document.getElementById('dlvDoubleBtn').classList.remove('on');
   document.getElementById('dlvStreetInput').focus();
   dlvToast(`נוסף: ${draft.street}${draft.house ? ' '+draft.house : ''}`);
 }
