@@ -433,6 +433,26 @@
   .idea-viewer-bar span{color:#fff;font-size:14px;font-weight:700;}
   .idea-title-input{width:100%;font-size:19px;font-weight:800;padding:12px 14px;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);margin-bottom:10px;}
   .idea-script{width:100%;min-height:40vh;font-size:16px;line-height:1.65;padding:14px;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);resize:vertical;font-family:inherit;}
+  .stask-weeknav{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:10px;}
+  .stask-weeknav .date-label{font-weight:800;font-size:14px;white-space:nowrap;display:flex;align-items:center;gap:6px;}
+  .weekstrip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;background:var(--surface);border:1.5px solid var(--border);border-radius:16px;padding:10px 4px;margin-bottom:14px;}
+  .weekstrip button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:3px;padding:2px 0;color:var(--text);}
+  .weekstrip .c{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:16px;border:2px solid transparent;}
+  .weekstrip small{font-size:11px;color:var(--text-muted);}
+  .weekstrip .prog{font-size:10px;font-weight:800;color:var(--text-muted);min-height:13px;}
+  .weekstrip .prog.full{color:var(--success);}
+  .weekstrip button.today .c{background:var(--primary);color:#fff;}
+  .weekstrip button.sel .c{border-color:var(--primary);}
+  .weekstrip button.sel:not(.today) .c{color:var(--primary);}
+  .stask-check{flex-shrink:0;width:44px;min-height:46px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:20px;padding:0;color:var(--success);}
+  .dlv-row.stask-done .dlv-row-inner{background:var(--success-tint);border-color:var(--success);}
+  .dlv-row.stask-done .stask-check{background:var(--success);border-color:var(--success);color:#fff;}
+  .dlv-row.stask-done .finance-title{text-decoration:line-through;opacity:.7;}
+  .stask-tag{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;background:var(--primary-tint);color:var(--primary);white-space:nowrap;}
+  .stask-tag.daily{background:color-mix(in srgb, var(--warning) 20%, var(--surface));color:var(--warning);}
+  .stask-days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:6px;}
+  .stask-days button{height:40px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font-weight:800;font-size:15px;padding:0;}
+  .stask-days button.on{background:var(--primary);border-color:var(--primary);color:#fff;}
   .dlv-row{position:relative;overflow:hidden;border-radius:var(--radius-sm);margin-bottom:8px;box-shadow:var(--shadow);}
   .dlv-row-inner{
     position:relative;display:flex;align-items:stretch;gap:6px;background:var(--surface);border:1.5px solid var(--border);border-radius:var(--radius-sm);
@@ -590,7 +610,7 @@ function defaultState(){
     checkingBalanceOffset:0, savingsBalanceOffset:0, cashBalanceOffset:0,
     creditSettings:{ closingDay:15, chargeDay:15 }, recurringFinance:[],
     deliveryUpdates:[], deliveryExpenses:[], deliveryLists:[], deliveryItems:[], deliveryRouteStreets:defaultDeliveryRoute(),
-    deliveryLastTown:DELIVERY_TOWNS[0], socialIdeas:[]
+    deliveryLastTown:DELIVERY_TOWNS[0], socialIdeas:[], successTasks:[]
   };
 }
 // One-time fix: Shaarei Tikva packages delivered on 1.12.2026 (sent to the office as extras) before the town existed in the app.
@@ -628,7 +648,7 @@ function dlvApplyShaareiTikvaFix(st){
   });
 }
 function migrateDeliverySchema(st){
-  ['deliveryUpdates','deliveryExpenses','deliveryLists','deliveryItems','socialIdeas'].forEach(k=>{ if(!Array.isArray(st[k])) st[k] = []; });
+  ['deliveryUpdates','deliveryExpenses','deliveryLists','deliveryItems','socialIdeas','successTasks'].forEach(k=>{ if(!Array.isArray(st[k])) st[k] = []; });
   if(!Array.isArray(st.deliveryRouteStreets) || !st.deliveryRouteStreets.length) st.deliveryRouteStreets = defaultDeliveryRoute();
   // A town added to the app later gets its default street order; towns the user already arranged are left alone.
   DELIVERY_TOWNS.forEach(town=>{
@@ -718,7 +738,7 @@ function saveState(){
 
 let state = loadState();
 let ui = {
-  view: 'day',
+  view: 'success',
   calendarMonth: todayStr().slice(0,7),
   selectedCalendarDate: null,
   selectedDate: todayStr(),
@@ -2916,7 +2936,7 @@ function importBackup(event){
       saveState();
       applyTheme();
       ui = {
-        view: 'day',
+        view: 'success',
         calendarMonth: todayStr().slice(0,7),
         selectedCalendarDate: null,
         selectedDate: todayStr(),
@@ -3469,13 +3489,11 @@ function renderFitnessStats(){
 /* ---------- Main render ---------- */
 function renderNavTabs(){
   return `<nav class="tabs">
+    <button class="tab ${ui.view==='success'?'active':''}" onclick="switchView('success')">🎯 משימות</button>
     <button class="tab ${ui.view==='social'?'active':''}" onclick="switchView('social')">🎬 רשתות</button>
-    <button class="tab ${ui.view==='day'?'active':''}" onclick="switchView('day')">📅 משימות</button>
-    <button class="tab ${ui.view==='stats'?'active':''}" onclick="switchView('stats')">📊 סטטיסטיקה</button>
-    <button class="tab ${ui.view==='finances'?'active':''}" onclick="switchView('finances')">💰 כספים</button>
     <button class="tab ${ui.view==='nutrition'?'active':''}" onclick="switchView('nutrition')">🥗 תזונה</button>
     <button class="tab ${ui.view==='fitness'?'active':''}" onclick="switchView('fitness')">💪 כושר</button>
-    <button class="tab ${ui.view==='deliveries'?'active':''}" style="grid-column:1/-1;" onclick="switchView('deliveries')">📦 משלוחים</button>
+    <button class="tab ${ui.view==='deliveries'?'active':''}" style="grid-column:span 2;" onclick="switchView('deliveries')">📦 משלוחים</button>
   </nav>`;
 }
 function renderFinancesView(){
@@ -4591,6 +4609,7 @@ function dlvSwipeEnd(){
   if(Math.abs(s.dx)>=DLV_SWIPE_DELETE){
     if(s.row.dataset.kind==='workout') deleteWorkoutSwiped(s.row.dataset.id);
     else if(s.row.dataset.kind==='idea') deleteIdeaSwiped(s.row.dataset.id);
+    else if(s.row.dataset.kind==='stask') deleteSuccessTaskSwiped(s.row.dataset.id);
     else dlvDeleteSwiped(s.row.dataset.id);
   }
   else inner.style.transform = '';
@@ -4884,19 +4903,216 @@ async function restoreIdeaImages(map){
   }
 }
 
+/* ---------- Success tasks: week strip, one-off tasks, fixed (repeating) tasks, and unscheduled tasks ---------- */
+// A task is { id, title, kind:'fixed'|'once', days:[0..6] (fixed), startDate (fixed), date|null (once), done (once), doneDates:[] (fixed), createdAt }
+const STASK_LETTERS = ['א','ב','ג','ד','ה','ו','ש'];
+function stWeekStart(ds){ const d = parseDateStr(ds); d.setDate(d.getDate()-d.getDay()); return toDateStr(d); }
+function stAddDays(ds, n){ const d = parseDateStr(ds); d.setDate(d.getDate()+n); return toDateStr(d); }
+function stSelDate(){ return ui.successDate || todayStr(); }
+function stTasksFor(ds){
+  const wd = parseDateStr(ds).getDay();
+  const fixed = state.successTasks.filter(t=>t.kind==='fixed' && (t.days||[]).includes(wd) && (!t.startDate || t.startDate<=ds) && (!t.endDate || ds<t.endDate));
+  const once = state.successTasks.filter(t=>t.kind==='once' && t.date===ds);
+  const byCreated = (a,b)=>a.createdAt-b.createdAt;
+  return [...fixed.sort(byCreated), ...once.sort(byCreated)];
+}
+function stIsDone(t, ds){ return t.kind==='fixed' ? (t.doneDates||[]).includes(ds) : !!t.done; }
+function setSuccessDate(ds){ ui.successDate = ds; render(); }
+function shiftSuccessWeek(n){ ui.successDate = stAddDays(stSelDate(), 7*n); render(); }
+function renderSuccessView(){
+  const sel = stSelDate();
+  const start = stWeekStart(sel);
+  const today = todayStr();
+  const strip = STASK_LETTERS.map((l,i)=>{
+    const ds = stAddDays(start, i);
+    const list = stTasksFor(ds);
+    const done = list.filter(t=>stIsDone(t,ds)).length;
+    return `<button onclick="setSuccessDate('${ds}')" class="${ds===today?'today':''} ${ds===sel?'sel':''}" aria-label="יום ${WEEKDAY_NAMES[i]}">
+      <span class="c">${l}</span><small>${formatDateShort(ds)}</small>
+      <span class="prog ${list.length && done===list.length ? 'full' : ''}">${list.length ? `${done}/${list.length}` : ''}</span></button>`;
+  }).join('');
+  const isThisWeek = start===stWeekStart(today);
+  const nav = `<div class="stask-weeknav">
+      <button class="text-btn small" onclick="shiftSuccessWeek(-1)">→ שבוע קודם</button>
+      <div class="date-label">${formatDateShort(start)} – ${formatDateShort(stAddDays(start,6))}${isThisWeek ? '' : ` <button class="text-btn small" onclick="setSuccessDate(todayStr())">היום</button>`}</div>
+      <button class="text-btn small" onclick="shiftSuccessWeek(1)">שבוע הבא ←</button>
+    </div>`;
+  const list = stTasksFor(sel);
+  const done = list.filter(t=>stIsDone(t,sel)).length;
+  const rows = list.length ? list.map(t=>stRowHtml(t, sel)).join('')
+    : `<div class="empty">אין משימות ליום הזה.</div>`;
+  const backlog = state.successTasks.filter(t=>t.kind==='once' && !t.date).sort((a,b)=>a.createdAt-b.createdAt);
+  const backlogHtml = backlog.length ? `
+    <h2 class="section-title">📌 לשבץ בהמשך (${backlog.length})</h2>
+    <div class="dlv-note">לחיצה על 📅 משבצת את המשימה ליום ${WEEKDAY_NAMES[parseDateStr(sel).getDay()]} ${formatDateShort(sel)}.</div>
+    ${backlog.map(t=>stBacklogRowHtml(t, sel)).join('')}` : '';
+  return nav + `<div class="weekstrip">${strip}</div>
+    <h2 class="dlv-title">יום ${WEEKDAY_NAMES[parseDateStr(sel).getDay()]}, ${formatDateShort(sel)}${sel===today?' · היום':''}</h2>
+    ${list.length ? `<div class="dlv-summary">בוצעו <b>${done}</b> מתוך <b>${list.length}</b></div>` : ''}
+    <button class="btn primary" style="width:100%;margin-bottom:18px;" onclick="openSuccessTaskForm()">+ הוסף משימה</button>
+    ${rows}${backlogHtml}`;
+}
+function stRowHtml(t, ds){
+  const done = stIsDone(t, ds);
+  return `<div class="dlv-row ${done?'stask-done':''}" data-id="${t.id}" data-kind="stask">
+    <div class="dlv-del" aria-hidden="true"><span>🗑️ מחיקה</span><span>🗑️ מחיקה</span></div>
+    <div class="dlv-row-inner">
+      <button type="button" class="stask-check" onclick="toggleSuccessTask('${t.id}','${ds}')" aria-label="${done?'סימון כלא בוצע':'סימון כבוצע'}">${done?'✓':''}</button>
+      <div class="dlv-body" onclick="stTapBody('${t.id}')">
+        <div class="finance-title">${escapeHtml(t.title)}</div>
+        <div><span class="stask-tag ${t.kind==='fixed'?'daily':''}">${t.kind==='fixed' ? stFixedLabel(t) : 'חד פעמית'}</span></div>
+      </div>
+    </div>
+  </div>`;
+}
+function stBacklogRowHtml(t, ds){
+  return `<div class="dlv-row" data-id="${t.id}" data-kind="stask">
+    <div class="dlv-del" aria-hidden="true"><span>🗑️ מחיקה</span><span>🗑️ מחיקה</span></div>
+    <div class="dlv-row-inner">
+      <div class="dlv-body" onclick="stTapBody('${t.id}')"><div class="finance-title">${escapeHtml(t.title)}</div></div>
+      <button type="button" class="stask-check" style="color:var(--primary);" onclick="scheduleSuccessTask('${t.id}','${ds}')" aria-label="שיבוץ ליום הנבחר">📅</button>
+    </div>
+  </div>`;
+}
+function stFixedLabel(t){
+  const days = (t.days||[]).slice().sort();
+  if(days.length===7) return '🔁 כל יום';
+  return '🔁 ' + days.map(d=>STASK_LETTERS[d]).join(' ');
+}
+function stTapBody(id){
+  if(dlvSuppressTap){ dlvSuppressTap = false; return; }
+  openSuccessTaskForm(id);
+}
+function toggleSuccessTask(id, ds){
+  const t = state.successTasks.find(x=>x.id===id);
+  if(!t) return;
+  if(t.kind==='fixed'){
+    const set = new Set(t.doneDates||[]);
+    set.has(ds) ? set.delete(ds) : set.add(ds);
+    t.doneDates = [...set];
+  }else t.done = !t.done;
+  saveState();
+  render();
+}
+function scheduleSuccessTask(id, ds){
+  const t = state.successTasks.find(x=>x.id===id);
+  if(!t) return;
+  t.date = ds;
+  saveState();
+  render();
+  dlvToast(`שובץ ליום ${WEEKDAY_NAMES[parseDateStr(ds).getDay()]}`);
+}
+function deleteSuccessTaskSwiped(id){
+  const t = state.successTasks.find(x=>x.id===id);
+  if(!t) return;
+  state.successTasks = state.successTasks.filter(x=>x.id!==id);
+  saveState();
+  render();
+  dlvToast(`נמחק: ${t.title}`);
+}
+let stForm = null;
+function openSuccessTaskForm(id){
+  const t = id ? state.successTasks.find(x=>x.id===id) : null;
+  const sel = stSelDate();
+  stForm = {
+    id: t ? t.id : null,
+    mode: t ? (t.kind==='fixed' ? 'fixed' : (t.date ? 'date' : 'later')) : 'date',
+    days: t && t.kind==='fixed' ? [...t.days] : [0,1,2,3,4,5,6],
+    date: t && t.kind==='once' && t.date ? t.date : sel
+  };
+  showModal(`
+    <h2>${t ? 'עריכת משימה' : 'משימה חדשה'}</h2>
+    <form onsubmit="event.preventDefault(); saveSuccessTask()">
+      <label>מה המשימה?</label>
+      <input type="text" id="stTitleInput" value="${t?escapeHtml(t.title):''}" placeholder="לדוגמה: להעלות 3-4 סטורים" required>
+      <label>מתי?</label>
+      <div class="range-tabs" id="stModeTabs">
+        <button type="button" class="tab" data-m="date" onclick="stSetMode('date')">ליום מסוים</button>
+        <button type="button" class="tab" data-m="fixed" onclick="stSetMode('fixed')">🔁 קבועה</button>
+        <button type="button" class="tab" data-m="later" onclick="stSetMode('later')">לשבץ בהמשך</button>
+      </div>
+      <div id="stModeBody"></div>
+      <div class="modal-actions">
+        <div>${t ? `<button type="button" class="btn danger" onclick="deleteSuccessTask('${t.id}')">מחיקה</button>` : ''}</div>
+        <div class="end">
+          <button type="button" class="btn secondary" onclick="closeModal()">ביטול</button>
+          <button type="submit" class="btn primary">שמירה</button>
+        </div>
+      </div>
+    </form>`);
+  stSetMode(stForm.mode);
+}
+function stSetMode(m){
+  stForm.mode = m;
+  document.querySelectorAll('#stModeTabs .tab').forEach(b=>b.classList.toggle('active', b.dataset.m===m));
+  const body = document.getElementById('stModeBody');
+  if(m==='fixed'){
+    body.innerHTML = `<div class="dlv-note" style="margin:10px 0 0;">באילו ימים? (ברירת מחדל: כל יום)</div>
+      <div class="stask-days" id="stDays">${STASK_LETTERS.map((l,i)=>`<button type="button" class="${stForm.days.includes(i)?'on':''}" onclick="stToggleDay(${i})">${l}</button>`).join('')}</div>`;
+  }else if(m==='date'){
+    const start = stWeekStart(stSelDate());
+    body.innerHTML = `<div class="stask-days" id="stDateDays" style="margin-top:10px;">${STASK_LETTERS.map((l,i)=>{ const ds = stAddDays(start,i); return `<button type="button" class="${ds===stForm.date?'on':''}" onclick="stPickDate('${ds}')">${l}</button>`; }).join('')}</div>
+      <label>או תאריך אחר</label>
+      <input type="date" id="stDateInput" value="${stForm.date}" onchange="stPickDate(this.value)">`;
+  }else{
+    body.innerHTML = `<div class="dlv-note" style="margin:10px 0 0;">המשימה תחכה ברשימת "לשבץ בהמשך", ותוכל לשבץ אותה ליום שתבחר.</div>`;
+  }
+}
+function stToggleDay(i){
+  const set = new Set(stForm.days);
+  set.has(i) ? set.delete(i) : set.add(i);
+  stForm.days = [...set].sort();
+  document.querySelectorAll('#stDays button').forEach((b,k)=>b.classList.toggle('on', set.has(k)));
+}
+function stPickDate(ds){
+  if(!ds) return;
+  stForm.date = ds;
+  const start = stWeekStart(stSelDate());
+  document.querySelectorAll('#stDateDays button').forEach((b,k)=>b.classList.toggle('on', stAddDays(start,k)===ds));
+  const inp = document.getElementById('stDateInput'); if(inp && inp.value!==ds) inp.value = ds;
+}
+function saveSuccessTask(){
+  const title = document.getElementById('stTitleInput').value.trim();
+  if(!title) return;
+  if(stForm.mode==='fixed' && !stForm.days.length){ dlvToast('צריך לבחור לפחות יום אחד'); return; }
+  const old = stForm.id ? state.successTasks.find(x=>x.id===stForm.id) : null;
+  const t = old || { id:uid(), createdAt:Date.now() };
+  t.title = title;
+  if(stForm.mode==='fixed'){
+    // A fixed task counts from today on, so earlier days don't show it as missed.
+    if(t.kind!=='fixed'){ t.startDate = todayStr(); t.doneDates = []; }
+    t.kind = 'fixed'; t.days = stForm.days; delete t.date; delete t.done;
+  }else{
+    if(t.kind!=='once') t.done = false;
+    t.kind = 'once'; t.date = stForm.mode==='date' ? stForm.date : null;
+    delete t.days; delete t.doneDates; delete t.startDate;
+  }
+  if(!old) state.successTasks.push(t);
+  saveState();
+  closeModal();
+  if(stForm.mode==='date') ui.successDate = stForm.date;
+  render();
+}
+function deleteSuccessTask(id){
+  closeModal();
+  const t = state.successTasks.find(x=>x.id===id);
+  showConfirm(t && t.kind==='fixed' ? 'למחוק את המשימה הקבועה מכל הימים?' : 'למחוק את המשימה?', () => {
+    state.successTasks = state.successTasks.filter(x=>x.id!==id);
+    saveState();
+    render();
+  });
+}
+
 function render(){
   const main = document.getElementById('mainView');
   let body;
-  if(ui.view==='day') body = renderTasksTab();
-  else if(ui.view==='categories') body = renderCategoriesView();
-  else if(ui.view==='goals') body = renderGoalsView();
-  else if(ui.view==='stats') body = renderStatsView();
-  else if(ui.view==='finances') body = renderFinancesView();
-  else if(ui.view==='nutrition') body = renderNutritionView();
+  // Tasks, categories, goals, stats and finances screens are hidden; their data stays in the state.
+  if(ui.view==='nutrition') body = renderNutritionView();
   else if(ui.view==='fitness') body = renderFitnessView();
   else if(ui.view==='deliveries') body = renderDeliveriesView();
   else if(ui.view==='social') body = renderSocialView();
-  else body = renderTasksTab();
+  else if(ui.view==='success') body = renderSuccessView();
+  else { ui.view = 'success'; body = renderSuccessView(); }
   main.innerHTML = renderNavTabs() + body;
   dlvUpdateScrollUi();
   if(ui.view==='social' && ui.socialNoteId) hydrateIdeaImages();
