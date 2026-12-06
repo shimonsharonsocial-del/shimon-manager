@@ -236,7 +236,7 @@ h3.sec{text-transform:none;font-size:13.5px;color:var(--muted)}
 .sbar.shimon{background:var(--shimon)}.sbar.aviya{background:var(--aviya)}
 
 /* finances */
-.facts{display:flex;gap:8px;margin-bottom:12px}
+.facts{display:flex;gap:8px;margin:0 -16px 12px;padding:8px 16px;position:sticky;top:var(--toph,120px);z-index:9;background:rgba(247,245,241,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .facts .pill.me{flex:1}
 .fhero{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:linear-gradient(135deg,var(--accent) 0%,var(--accent-2) 100%);color:#fff;border-radius:24px;padding:16px;margin-bottom:10px;box-shadow:0 12px 28px -12px rgba(47,122,104,.55)}
 .fhero div{display:flex;flex-direction:column;gap:4px;text-align:center}
@@ -454,7 +454,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "971005983452",
   appId: "1:971005983452:web:357b44270fe013ce72d219",
 };
-const APP_VERSION = '3.6';
+const APP_VERSION = '3.7';
 /* התראות (נפנוף 👋): מפתח VAPID מ־Firebase וכתובת השולח ב־Cloudflare. כל עוד ריקים, הכפתור מוסתר. */
 const PUSH = { vapidKey: 'BJ0FiPH6K_Bs5k9eV-KiIdgCQboGRDXX-vm9n1rnqWzCvNNl6CYCrdjpxDhhXmMaLqiAV1FQfDPUyConKBROgK8', url: 'https://bayit-push.shimonsharon985.workers.dev/' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -1571,6 +1571,7 @@ function paintFin(){
   <div class="chips">${[['time','לפי זמן'],['category','לפי קטגוריה'],['price','לפי מחיר' + (S.finSort==='price' ? (S.finDir==='asc' ? ' ↑' : ' ↓') : '')]].map(([k,l]) => `<button class="chip ${S.finSort===k?'on':''}" data-act="fin-sort" data-v="${k}">${l}</button>`).join('')}</div>
   <div class="fprice"><span>סינון מחיר</span><input class="field" id="finMin" type="number" inputmode="decimal" min="0" placeholder="מ־" value="${esc(S.finMin)}"><input class="field" id="finMax" type="number" inputmode="decimal" min="0" placeholder="עד" value="${esc(S.finMax)}">${priceOn ? '<button class="link-btn" data-act="fin-clear">נקה</button>' : ''}</div>
   ${rows}`;
+  const tp = document.querySelector('.top'); if(tp) document.documentElement.style.setProperty('--toph', tp.offsetHeight + 'px');
   body.querySelectorAll('#finMin,#finMax').forEach(i => i.onchange = () => { S.finMin = $('#finMin').value; S.finMax = $('#finMax').value; paintFin(); });
 }
 
