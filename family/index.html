@@ -454,7 +454,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "971005983452",
   appId: "1:971005983452:web:357b44270fe013ce72d219",
 };
-const APP_VERSION = '3.5';
+const APP_VERSION = '3.6';
 /* התראות (נפנוף 👋): מפתח VAPID מ־Firebase וכתובת השולח ב־Cloudflare. כל עוד ריקים, הכפתור מוסתר. */
 const PUSH = { vapidKey: 'BJ0FiPH6K_Bs5k9eV-KiIdgCQboGRDXX-vm9n1rnqWzCvNNl6CYCrdjpxDhhXmMaLqiAV1FQfDPUyConKBROgK8', url: 'https://bayit-push.shimonsharon985.workers.dev/' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -2029,6 +2029,48 @@ app.addEventListener('click', async e => {
   }
 });
 
+/* ייבוא כספים מקובץ גיבוי של אפליקציית ניהול הזמן (zman-app). אפשר להריץ שוב בלי כפילויות:
+   לכל תנועה מזהה קבוע imp-<id>, ותנועה שכבר יובאה לא נדרסת. התיקונים של היתרות נקבעים (לא מתווספים)
+   לערכים שבגיבוי, כך שהיתרות יוצאות בדיוק כמו באפליקציה ההיא. */
+async function importFinances(file){
+  let st;
+  try{ st = JSON.parse(await file.text()); }catch{ closeSheet(); return toast('הקובץ לא נקרא. צריך לבחור את קובץ הגיבוי (json)', true); }
+  st = st && Array.isArray(st.finances) ? st : st?.data;
+  if(!st || !Array.isArray(st.finances)){ closeSheet(); return toast('לא נמצאו כספים בקובץ הזה', true); }
+  const have = new Set(S.fin.map(f => f.id));
+  const rows = st.finances.filter(f => f && f.id && f.date && Number(f.amount) > 0).map(f => ({id:'imp-' + String(f.id).replace(/[^\w-]/g,''), data:{
+    category:f.category || 'הוצאות ובזבוזים', subCategory:f.subCategory || null, title:f.title || f.category || '', amount:Number(f.amount),
+    type: f.type==='income' ? 'income' : 'expense', date:f.date, month:(f.month || f.date).slice(0,7),
+    method: f.isCash ? 'cash' : f.paymentMethod==='credit' ? 'credit' : 'checking', fromSavings: f.type==='income' && !!f.fromSavings,
+    by:S.person, createdAt:f.createdAt || now(), imported:true}}));
+  const fresh = rows.filter(r => !have.has(r.id));
+  const off = {checkingOffset:+st.checkingBalanceOffset || 0, cashOffset:+st.cashBalanceOffset || 0, savingsOffset:+st.savingsBalanceOffset || 0};
+  const cats = [...new Set([...finCats(), ...(Array.isArray(st.financeCategories) ? st.financeCategories : [])])].filter(c => c && c!==FIN_CREDIT);
+  // היתרות שיוצגו אחרי הייבוא
+  const saved = {fin:S.fin, meta:S.finMeta};
+  S.fin = [...S.fin, ...fresh.map(r => ({id:r.id, ...r.data}))]; S.finMeta = {...(S.finMeta||{}), ...off};
+  const after = finBalances(); S.fin = saved.fin; S.finMeta = saved.meta;
+  const months = [...new Set(rows.map(r => r.data.month))].sort();
+  sheet(`<h2>ייבוא כספים</h2>
+    <p class="muted">בקובץ יש <b>${rows.length}</b> תנועות${months.length ? ` (${MONTHS[+months[0].slice(5)-1]} ${months[0].slice(0,4)} עד ${MONTHS[+months.at(-1).slice(5)-1]} ${months.at(-1).slice(0,4)})` : ''}.
+    ${fresh.length < rows.length ? `${rows.length - fresh.length} מהן כבר יובאו קודם ולא ייכנסו שוב.` : ''}</p>
+    <div class="list"><div class="fcat"><span>חדשות שייכנסו</span><b>${fresh.length}</b></div>
+      <div class="fcat"><span>🏦 עו"ש אחרי הייבוא</span><b>${money(after.checking)}</b></div>
+      <div class="fcat"><span>💵 מזומן אחרי הייבוא</span><b>${money(after.cash)}</b></div>
+      <div class="fcat"><span>🐷 חיסכון אחרי הייבוא</span><b>${money(after.savings)}</b></div></div>
+    <p class="small muted">היתרות יהיו כמו ב"המנהל של שמעון", ועליהן יתווספו תנועות שכבר הכנסתם כאן. אביה תראה הכול.</p>
+    <button class="btn primary" id="ok">ייבוא</button><button class="btn" id="cn">ביטול</button>`, sh => {
+    $('#cn',sh).onclick = () => closeSheet();
+    $('#ok',sh).onclick = async () => {
+      closeSheet();
+      const ops = fresh.map(r => ({path:`finances/${r.id}`, data:r.data}));
+      ops.push({path:'meta/finance', data:{...off, categories:cats, importedAt:now(), importedBy:S.person}, merge:true});
+      try{ for(let i=0; i<ops.length; i+=400) await B.batch(ops.slice(i, i+400)); toast(`יובאו ${fresh.length} תנועות`); S.main='fin'; S.finMonth=null; paint(); }
+      catch(err){ toast(errMsg(err), true); }
+    };
+  });
+}
+
 function menuSheet(){
   sheet(`<h2>הגדרות</h2>
     <p class="muted" style="margin-top:-6px">מחובר/ת בתור <b>${pname(S.person)}</b>${S.user?.email && !LOCAL_MODE ? ` · <span dir="ltr">${esc(S.user.email)}</span>` : ''}</p>
@@ -2036,8 +2078,11 @@ function menuSheet(){
     <div class="small muted" style="margin-top:6px">אייפון: בספארי לוחצים על כפתור השיתוף ⬆︎ ואז "הוספה למסך הבית".<br>אנדרואיד: בכרום לוחצים על ⋮ ואז "התקנת אפליקציה".</div></div>
     ${pushReady() ? `<button class="btn ${store.get('notifOn',false) && pushSupported() && Notification.permission==='granted' ? '' : 'primary'}" id="notif">${store.get('notifOn',false) && pushSupported() && Notification.permission==='granted' ? '🔔 ההתראות פעילות' : '🔔 הפעלת התראות'}</button>` : ''}
     ${pushReady() ? '<button class="btn" id="rt">⏰ שליחת תזכורת לדוגמה (על האירועים של מחר)</button>' : ''}
+    <button class="btn" id="imp">📥 ייבוא כספים מגיבוי של "המנהל של שמעון"</button><input type="file" id="impf" accept=".json,application/json" class="hidden">
     <button class="btn danger" id="out">התנתקות</button><button class="btn" id="cn">סגירה</button>
     <p class="small muted" style="text-align:center;margin-top:12px">גרסה ${APP_VERSION}</p>`, sh => {
+    $('#imp',sh).onclick = () => $('#impf',sh).click();
+    $('#impf',sh).onchange = e => { const f = e.target.files[0]; if(f) importFinances(f); };
     $('#cn',sh).onclick = () => closeSheet();
     $('#out',sh).onclick = () => { closeSheet(); B.signOut(); };
     const nt = $('#notif',sh); if(nt) nt.onclick = () => { closeSheet(); enableNotifications(); };
