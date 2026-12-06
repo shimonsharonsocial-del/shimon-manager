@@ -269,6 +269,21 @@ h3.sec{text-transform:none;font-size:13.5px;color:var(--muted)}
 .fcat{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
 .fcat:last-child{border-bottom:0}
 select.field{appearance:auto}
+.tv.fsm{font-size:15.5px;margin-top:4px;white-space:nowrap}
+.fsr{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:right;padding:9px 0;border-top:1px solid var(--line)}
+.ctitle + .fsr{border-top:0;padding-top:0}
+.fsr b{font-weight:800;white-space:nowrap}
+.fsbar{display:block;height:7px;border-radius:4px;background:var(--soft);margin-top:6px;overflow:hidden}
+.fsbar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--accent),var(--accent-2))}
+.fsd{background:var(--soft);border-radius:12px;padding:6px 12px;margin:0 0 8px;font-size:13.5px}
+.fsd>div{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.fsd>div:last-child{border-bottom:0}
+.cmp{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:14px}
+.cmp>span:first-child{flex:0 0 52px;color:var(--muted);font-weight:600}
+.cmpt{flex:1;height:14px;background:var(--soft);border-radius:8px;overflow:hidden}
+.cmpt i{display:block;height:100%;border-radius:8px}
+.cmpt i.inc{background:var(--done)}.cmpt i.exp{background:var(--danger)}
+.cmp b{flex:0 0 auto;white-space:nowrap}
 /* calendar */
 .cal{padding:14px 10px}
 .calh{display:flex;align-items:center;justify-content:space-between;padding:0 4px 8px}
@@ -454,7 +469,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "971005983452",
   appId: "1:971005983452:web:357b44270fe013ce72d219",
 };
-const APP_VERSION = '3.8';
+const APP_VERSION = '3.9';
 /* התראות (נפנוף 👋): מפתח VAPID מ־Firebase וכתובת השולח ב־Cloudflare. כל עוד ריקים, הכפתור מוסתר. */
 const PUSH = { vapidKey: 'BJ0FiPH6K_Bs5k9eV-KiIdgCQboGRDXX-vm9n1rnqWzCvNNl6CYCrdjpxDhhXmMaLqiAV1FQfDPUyConKBROgK8', url: 'https://bayit-push.shimonsharon985.workers.dev/' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -697,6 +712,7 @@ async function migrateCatalog4(){
    ===================================================================== */
 const S = {
   user:null, person:null, users:[], ready:false,
+  statMode:'tasks', finStatPeriod:'month', finStatMonth:null, finStatYear:null, finStatOpen:{},
   fin:[], finMeta:null, finDenied:false, finMonth:null, finFilter:'all', finSort:'time', finDir:'desc', finMin:'', finMax:'', finOpen:{},
   events:[], eventsDenied:false, calMonth:null, calSel:null, defs:[], daily:{}, weekly:{}, monthly:{}, monthId:null, openDesc:new Set(), comps:[], compsLoaded:false, statMonth:null, cats:[], prods:[], missing:{},
   dayId:null, weekId:null,
@@ -729,8 +745,8 @@ function subscribe(){
   unsubs.push(B.watchCol('products', d => { S.prods=d; mark('prods'); paint(); }, onErr));
   unsubs.push(B.watchCol('completions', d => { S.comps=d; S.compsLoaded=true; S.compsDenied=false; if(S.main==='stats') paint(); },
     e => { console.warn(e); S.compsDenied = e?.code==='permission-denied'; S.compsLoaded = true; if(S.main==='stats') paint(); }));
-  unsubs.push(B.watchCol('finances', d => { S.fin=d; S.finDenied=false; if(S.main==='fin') paint(); },
-    e => { console.warn(e); S.finDenied = e?.code==='permission-denied'; if(S.main==='fin') paint(); }));
+  unsubs.push(B.watchCol('finances', d => { S.fin=d; S.finDenied=false; if(S.main==='fin' || S.main==='stats' && S.statMode==='fin') paint(); },
+    e => { console.warn(e); S.finDenied = e?.code==='permission-denied'; if(S.main==='fin' || S.main==='stats') paint(); }));
   unsubs.push(B.watchCol('meta', d => { S.finMeta = d.find(x => x.id==='finance') || null; if(S.main==='fin') paint(); }, e => console.warn(e)));
   unsubs.push(B.watchCol('events', d => { S.events=d; S.eventsDenied=false; if(S.main==='cal') paint(); },
     e => { console.warn(e); S.eventsDenied = e?.code==='permission-denied'; if(S.main==='cal') paint(); }));
@@ -1365,9 +1381,72 @@ async function backfillCompletions(){
   }catch(e){ console.warn('backfill', e); backfilled = false; }
 }
 function paintStats(){
+  const SEG = `<div class="seg small" style="margin-bottom:14px"><button data-act="statMode" data-v="tasks" class="${S.statMode!=='fin'?'on':''}">✅ משימות</button><button data-act="statMode" data-v="fin" class="${S.statMode==='fin'?'on':''}">💰 כספים</button></div>`;
+  if(S.statMode==='fin') return paintFinStats(SEG);
+  paintTaskStats(SEG);
+}
+/* סטטיסטיקת כספים: כמו באפליקציית ניהול הזמן (חודש או שנה, משבצות, פילוח לפי קטגוריה, חיסכון, הכנסות, הכנסות מול הוצאות) */
+function paintFinStats(SEG){
   const body = $('#body');
-  if(!S.compsLoaded){ body.innerHTML = `<div class="card"><div class="spin" style="margin:20px auto"></div></div>`; return; }
-  if(S.compsDenied){ body.innerHTML = `<div class="card"><div class="empty"><div class="big">🔒</div><b>הסטטיסטיקה תיפתח בקרוב</b><div class="small" style="margin-top:6px">צריך לעדכן הרשאה אחת בשרת. כל המשימות שתבצעו בינתיים נשמרות וייספרו.</div></div></div>`; return; }
+  if(S.finDenied){ body.innerHTML = SEG + `<div class="card"><div class="empty"><div class="big">🔒</div><b>הכספים ייפתחו בקרוב</b></div></div>`; return; }
+  const isYear = S.finStatPeriod==='year', today = S.dayId;
+  if(!S.finStatMonth) S.finStatMonth = today.slice(0,7);
+  if(!S.finStatYear) S.finStatYear = +today.slice(0,4);
+  let tx, label, days, isNow;
+  if(isYear){ const y = S.finStatYear; tx = S.fin.filter(f => +f.date.slice(0,4)===y); label = `שנת ${y}`; isNow = y===+today.slice(0,4);
+    days = isNow ? Math.round((Date.UTC(y, +today.slice(5,7)-1, +today.slice(8,10)) - Date.UTC(y,0,1))/864e5) + 1 : ((y%4===0 && y%100!==0) || y%400===0 ? 366 : 365); }
+  else { const [y,m] = S.finStatMonth.split('-').map(Number); tx = S.fin.filter(f => f.month===S.finStatMonth); label = `${MONTHS[m-1]} ${y}`; isNow = S.finStatMonth===today.slice(0,7); days = new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+  const sum = a => a.reduce((t,f)=>t+f.amount, 0);
+  const incTx = tx.filter(f => f.type==='income' && !f.fromSavings);
+  const income = sum(incTx);
+  const expense = sum(tx.filter(f => f.type==='expense' && f.category!==FIN_CREDIT && f.category!==FIN_SAVINGS));
+  const savings = sum(tx.filter(f => f.category===FIN_SAVINGS));
+  const withdraw = sum(tx.filter(f => f.type==='income' && f.fromSavings));
+  const charges = sum(tx.filter(f => f.category===FIN_CREDIT));
+  const creditSpend = sum(tx.filter(f => f.type==='expense' && f.method==='credit' && f.category!==FIN_CREDIT));
+  const avg = days > 0 ? expense/days : 0;
+  const cats = [...new Set([...finCats(), ...tx.map(f=>f.category)])].filter(c => c!==FIN_INCOME && c!==FIN_SAVINGS);
+  const br = cats.map(c => ({c, total: sum(tx.filter(f => f.category===c))})).filter(x => x.total > 0).sort((a,b) => b.total-a.total);
+  const maxBr = Math.max(1, ...br.filter(x=>x.c!==FIN_CREDIT).map(x => x.total));
+  const byDateDesc = (a,b) => a.date<b.date ? 1 : a.date>b.date ? -1 : 0;
+  const detail = list => `<div class="fsd">${list.sort(byDateDesc).map(f => `<div><span>${esc(f.category===FIN_CREDIT ? 'חיוב אשראי' : f.title)} · ${dm(f.date)}</span><b>${money(f.amount)}</b></div>`).join('') || '<div class="muted">אין</div>'}</div>`;
+  const open = S.finStatOpen;
+  const mx = Math.max(income, expense, 1);
+  const nav = isYear
+    ? `<div class="mnav"><button class="mbtn" data-act="fstat-shift" data-v="-1" aria-label="שנה קודמת">›</button><div class="mlabel"><b>${S.finStatYear}</b>${isNow?'<span class="now">השנה</span>':''}</div><button class="mbtn" data-act="fstat-shift" data-v="1" aria-label="שנה הבאה">‹</button></div>`
+    : `<div class="mnav"><button class="mbtn" data-act="fstat-shift" data-v="-1" aria-label="חודש קודם">›</button><div class="mlabel"><b>${MONTHS[+S.finStatMonth.slice(5)-1]}</b> ${S.finStatMonth.slice(0,4)}${isNow?'<span class="now">החודש</span>':''}</div><button class="mbtn" data-act="fstat-shift" data-v="1" aria-label="חודש הבא">‹</button></div>`;
+  body.innerHTML = SEG + `
+  <div class="chips" style="justify-content:center"><button class="chip ${!isYear?'on':''}" data-act="fstat-period" data-v="month">חודש</button><button class="chip ${isYear?'on':''}" data-act="fstat-period" data-v="year">שנה</button></div>
+  ${nav}
+  <div class="fhero"><div><span>הכנסות</span><b>${money(income)}</b></div><div><span>הוצאות</span><b>${money(expense)}</b></div></div>
+  <div class="tiles">
+    <div class="tile"><div class="ti">🐷</div><div class="tv fsm">${money(savings)}</div><div class="tl">חיסכון</div></div>
+    <div class="tile"><div class="ti">📆</div><div class="tv fsm">${money(Math.round(avg))}</div><div class="tl">ממוצע הוצאה יומי</div></div>
+    <div class="tile"><div class="ti">💳</div><div class="tv fsm">${money(creditSpend)}</div><div class="tl">הוצאות באשראי</div></div>
+  </div>
+  <div class="tiles" style="grid-template-columns:1fr 1fr">
+    <div class="tile"><div class="ti">🏦</div><div class="tv fsm">${money(charges)}</div><div class="tl">חיובי אשראי מהעו"ש</div></div>
+    <div class="tile"><div class="ti">${income-expense>=0?'📈':'📉'}</div><div class="tv fsm" style="color:${income-expense>=0?'var(--done)':'var(--danger)'}">${money(income-expense)}</div><div class="tl">הכנסות פחות הוצאות</div></div>
+  </div>
+  <div class="card"><div class="ctitle">הוצאות לפי קטגוריה</div>
+    ${br.length ? br.map(x => `<button class="fsr" data-act="fstat-open" data-v="${esc(x.c)}"><span class="fic">${finIcon(x.c)}</span><span class="fbd"><span class="row-sb"><span class="ft">${x.c===FIN_CREDIT ? 'חיובי אשראי מהעו"ש' : esc(x.c)}</span><b>${money(x.total)}</b></span>
+      ${x.c===FIN_CREDIT ? '<span class="fm">לא נספר כהוצאה (ההוצאות נרשמו בקנייה)</span>' : `<span class="fsbar"><i style="width:${x.total/maxBr*100}%"></i></span>`}</span><span class="chev ${open[x.c]?'open':''}">‹</span></button>
+      ${open[x.c] ? detail(tx.filter(f => f.category===x.c)) : ''}`).join('') : '<div class="empty small">אין עדיין הוצאות בתקופה הזו</div>'}
+  </div>
+  ${savings > 0 || withdraw > 0 ? `<div class="card"><div class="ctitle">תנועות חיסכון <span class="muted small">(לא נספרות כהוצאה או הכנסה)</span></div>
+    ${savings > 0 ? `<button class="fsr" data-act="fstat-open" data-v="${FIN_SAVINGS}"><span class="fic">🐷</span><span class="fbd"><span class="row-sb"><span class="ft">הועבר לחיסכון</span><b>${money(savings)}</b></span></span><span class="chev ${open[FIN_SAVINGS]?'open':''}">‹</span></button>${open[FIN_SAVINGS] ? detail(tx.filter(f => f.category===FIN_SAVINGS)) : ''}` : ''}
+    ${withdraw > 0 ? `<div class="fsr"><span class="fic">↩️</span><span class="fbd"><span class="row-sb"><span class="ft">נמשך מהחיסכון</span><b>${money(withdraw)}</b></span></span></div>` : ''}</div>` : ''}
+  <div class="card"><div class="ctitle">הכנסות</div>
+    <button class="fsr" data-act="fstat-open" data-v="__inc"><span class="fic">💰</span><span class="fbd"><span class="row-sb"><span class="ft">הכנסות</span><b class="fam2 income">${money(income)}</b></span></span><span class="chev ${open.__inc?'open':''}">‹</span></button>
+    ${open.__inc ? detail(incTx) : ''}</div>
+  <div class="card"><div class="ctitle">הכנסות מול הוצאות</div>
+    <div class="cmp"><span>הכנסות</span><span class="cmpt"><i class="inc" style="width:${income/mx*100}%"></i></span><b>${money(income)}</b></div>
+    <div class="cmp"><span>הוצאות</span><span class="cmpt"><i class="exp" style="width:${expense/mx*100}%"></i></span><b>${money(expense)}</b></div></div>`;
+}
+function paintTaskStats(SEG){
+  const body = $('#body');
+  if(!S.compsLoaded){ body.innerHTML = SEG + `<div class="card"><div class="spin" style="margin:20px auto"></div></div>`; return; }
+  if(S.compsDenied){ body.innerHTML = SEG + `<div class="card"><div class="empty"><div class="big">🔒</div><b>הסטטיסטיקה תיפתח בקרוב</b><div class="small" style="margin-top:6px">צריך לעדכן הרשאה אחת בשרת. כל המשימות שתבצעו בינתיים נשמרות וייספרו.</div></div></div>`; return; }
   backfillCompletions();
   const p = il(now());
   if(!S.statMonth) S.statMonth = `${p.y}-${pad(p.m)}`;
@@ -1397,7 +1476,7 @@ function paintStats(){
     <button class="mbtn" data-act="month" data-v="1" ${isCurrent?'disabled':''} aria-label="חודש הבא">‹</button></div>`;
 
   if(!all){
-    body.innerHTML = nav + `<div class="card st-empty"><div class="em">📊</div><b>עוד אין משימות שבוצעו ב${MONTHS[mm-1]}</b>
+    body.innerHTML = SEG + nav + `<div class="card st-empty"><div class="em">📊</div><b>עוד אין משימות שבוצעו ב${MONTHS[mm-1]}</b>
       <div class="small muted">כל משימה שמסמנים כבוצעה נספרת כאן. משימה יומית שווה נקודה, ושבועית לפי ה־⭐ שלה.</div></div>`;
     return;
   }
@@ -1415,7 +1494,7 @@ function paintStats(){
       <div class="tkbar" style="width:${Math.max(12, n/maxT*100)}%"><i class="shimon" style="flex:${t.shimon}"></i><i class="aviya" style="flex:${t.aviya}"></i></div>
       <div class="tkf">${ppl.filter(q => t[q]).map(q => `<span style="color:var(--${q})">${pname(q)} ${t[q]}</span>`).join('')}</div></div></div>`; }).join('')}</div>`;
 
-  body.innerHTML = nav + hero + taskList +
+  body.innerHTML = SEG + nav + hero + taskList +
     `<p class="small muted" style="text-align:center;margin:4px 0 20px">משימה יומית = נקודה. משימה שבועית = לפי ה־⭐ שלה.</p>`;
 }
 
@@ -2031,6 +2110,10 @@ app.addEventListener('click', async e => {
     case 'fin-cats': finCatsSheet(); break;
     case 'fin-bal': balanceSheet(v); break;
     case 'fin-future': futureSheet(); break;
+    case 'statMode': S.statMode = v; paintStats(); break;
+    case 'fstat-period': S.finStatPeriod = v; paintStats(); break;
+    case 'fstat-shift': if(S.finStatPeriod==='year') S.finStatYear += +v; else { const [yy,mm] = S.finStatMonth.split('-').map(Number); const t = new Date(Date.UTC(yy, mm-1+(+v), 1)); S.finStatMonth = `${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}`; } paintStats(); break;
+    case 'fstat-open': S.finStatOpen[v] = !S.finStatOpen[v]; paintStats(); break;
     case 'fin-month': { const [yy,mm] = finMonth().split('-').map(Number); const t = new Date(Date.UTC(yy, mm-1+(+v), 1)); const k = `${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}`; S.finMonth = k===S.dayId.slice(0,7) ? null : k; paintFin(); break; }
     case 'fin-now': S.finMonth = null; paintFin(); break;
     case 'fin-filter': S.finFilter = v; paintFin(); break;
