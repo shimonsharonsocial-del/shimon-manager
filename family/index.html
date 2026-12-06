@@ -246,7 +246,7 @@ h3.sec{text-transform:none;font-size:13.5px;color:var(--muted)}
 .fbal button{border:0;background:var(--card);border-radius:18px;box-shadow:var(--shadow);padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
 .fbal span{font-size:11.5px;color:var(--muted);font-weight:700;white-space:nowrap}
 .fbal b{font-size:15.5px;font-weight:800;white-space:nowrap}
-.fbal small{font-size:11px;color:var(--accent);font-weight:700}
+.fbal small{font-size:11px;color:var(--accent);font-weight:700;text-align:center;line-height:1.25}
 .chipsep{flex:0 0 1px;background:var(--line);margin:4px 2px}
 .fprice{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;color:var(--muted);font-weight:700}
 .fprice .field{width:88px;padding:8px 10px;font-size:15px}
@@ -454,7 +454,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "971005983452",
   appId: "1:971005983452:web:357b44270fe013ce72d219",
 };
-const APP_VERSION = '3.7';
+const APP_VERSION = '3.8';
 /* התראות (נפנוף 👋): מפתח VAPID מ־Firebase וכתובת השולח ב־Cloudflare. כל עוד ריקים, הכפתור מוסתר. */
 const PUSH = { vapidKey: 'BJ0FiPH6K_Bs5k9eV-KiIdgCQboGRDXX-vm9n1rnqWzCvNNl6CYCrdjpxDhhXmMaLqiAV1FQfDPUyConKBROgK8', url: 'https://bayit-push.shimonsharon985.workers.dev/' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -1511,6 +1511,23 @@ function finBalances(){
 }
 const updMeta = fn => B.tx('meta/finance', prev => { const cur = {checkingOffset:0, cashOffset:0, savingsOffset:0, ...(prev||{})}; return {...cur, ...fn(cur), updatedBy:S.person, updatedAt:now()}; });
 
+/* הוצאות עתידיות: הוצאות מהעו"ש (כולל חיובי אשראי) שהתאריך שלהן עוד לא הגיע, ולכן עוד לא ירדו מהיתרה */
+function finFuture(){
+  const items = S.fin.filter(f => f.type==='expense' && f.method!=='cash' && f.method!=='credit' && !finEffective(f)).sort((a,b) => a.date<b.date ? -1 : a.date>b.date ? 1 : 0);
+  return {items, total: items.reduce((a,f)=>a+f.amount, 0)};
+}
+function futureSheet(){
+  const {items, total} = finFuture(); let run = finBalances().checking;
+  sheet(`<h2>הוצאות עתידיות</h2>
+    <p class="muted small" style="margin-top:-6px">הוצאות מהעו"ש שעוד לא ירדו, לפי התאריך שלהן, ומה תהיה היתרה אחרי כל אחת.</p>
+    <div class="list">
+      <div class="fcat"><span>🏦 יתרת עו"ש עכשיו</span><b>${money(run)}</b></div>
+      ${items.map(f => { run -= f.amount; return `<div class="fcat"><span>${dm(f.date)} · ${f.category===FIN_CREDIT ? '💳 חיוב אשראי' : esc(f.title)}<br><small class="muted">יתרה אחרי: ${money(run)}</small></span><b class="fam2 expense">-${money(f.amount)}</b></div>`; }).join('') || '<div class="empty small">אין הוצאות עתידיות</div>'}
+      <div class="fcat"><span><b>יתרה אחרי כולן</b></span><b>${money(finBalances().checking - total)}</b></div>
+    </div>
+    <p class="small muted">כדי לרשום הוצאה עתידית: "＋ תנועה" ובוחרים תאריך עתידי.</p>
+    <button class="btn" id="cn">סגירה</button>`, sh => { $('#cn',sh).onclick = () => closeSheet(); });
+}
 function finRow(f){
   const who = PEOPLE[f.by] ? `<span class="av ${f.by}">${pname(f.by).charAt(0)}</span>` : '';
   const expected = !finEffective(f) ? '<span class="fb exp">צפוי</span>' : '';
@@ -1533,7 +1550,7 @@ function paintFin(){
   // העברה לחיסכון או ממנו היא לא הכנסה ולא הוצאה; חיוב אשראי לא נספר פעמיים
   const income = monthTx.filter(f => f.type==='income' && !f.fromSavings).reduce((a,f)=>a+f.amount, 0);
   const expense = monthTx.filter(f => f.type==='expense' && f.category!==FIN_CREDIT && f.category!==FIN_SAVINGS).reduce((a,f)=>a+f.amount, 0);
-  const bal = finBalances();
+  const bal = finBalances(), fut = finFuture();
   const mn = parseFloat(S.finMin), mx = parseFloat(S.finMax), priceOn = !isNaN(mn) || !isNaN(mx);
   const list = monthTx.filter(f => (S.finFilter==='all' || f.type===S.finFilter) && (isNaN(mn) || f.amount>=mn) && (isNaN(mx) || f.amount<=mx));
   const byDate = (a,b) => a.date!==b.date ? (a.date<b.date?1:-1) : (b.createdAt||0)-(a.createdAt||0);
@@ -1564,7 +1581,7 @@ function paintFin(){
   <div class="fbal">
     <button data-act="fin-bal" data-v="checking"><span>🏦 יתרת עו"ש</span><b>${money(bal.checking)}</b><small>עדכון יתרה</small></button>
     <button data-act="fin-bal" data-v="cash"><span>💵 יתרת מזומן</span><b>${money(bal.cash)}</b><small>עדכון יתרה</small></button>
-    <button data-act="fin-bal" data-v="savings"><span>🐷 יתרת חיסכון</span><b>${money(bal.savings)}</b><small>עדכון יתרה</small></button>
+    <button data-act="fin-future"><span>📅 הוצאות עתידיות</span><b>${money(fut.total)}</b><small>יתרה אחריהן<br><span style="white-space:nowrap">${money(bal.checking - fut.total)}</span></small></button>
   </div>
   <div class="chips">${[['all','הכול'],['income','הכנסות'],['expense','הוצאות']].map(([k,l]) => `<button class="chip ${S.finFilter===k?'on':''}" data-act="fin-filter" data-v="${k}">${l}</button>`).join('')}
 </div>
@@ -2013,6 +2030,7 @@ app.addEventListener('click', async e => {
     case 'fin-charge': creditChargeSheet(); break;
     case 'fin-cats': finCatsSheet(); break;
     case 'fin-bal': balanceSheet(v); break;
+    case 'fin-future': futureSheet(); break;
     case 'fin-month': { const [yy,mm] = finMonth().split('-').map(Number); const t = new Date(Date.UTC(yy, mm-1+(+v), 1)); const k = `${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}`; S.finMonth = k===S.dayId.slice(0,7) ? null : k; paintFin(); break; }
     case 'fin-now': S.finMonth = null; paintFin(); break;
     case 'fin-filter': S.finFilter = v; paintFin(); break;
