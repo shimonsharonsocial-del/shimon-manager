@@ -235,6 +235,40 @@ h3.sec{text-transform:none;font-size:13.5px;color:var(--muted)}
 .sbar{display:block;height:7px;border-radius:4px}
 .sbar.shimon{background:var(--shimon)}.sbar.aviya{background:var(--aviya)}
 
+/* finances */
+.facts{display:flex;gap:8px;margin-bottom:12px}
+.facts .pill.me{flex:1}
+.fhero{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:linear-gradient(135deg,var(--accent) 0%,var(--accent-2) 100%);color:#fff;border-radius:24px;padding:16px;margin-bottom:10px;box-shadow:0 12px 28px -12px rgba(47,122,104,.55)}
+.fhero div{display:flex;flex-direction:column;gap:4px;text-align:center}
+.fhero div+div{border-inline-start:1px solid rgba(255,255,255,.25)}
+.fhero span{font-size:13px;opacity:.9}.fhero b{font-size:22px;font-weight:800}
+.fbal{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.fbal button{border:0;background:var(--card);border-radius:18px;box-shadow:var(--shadow);padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.fbal span{font-size:11.5px;color:var(--muted);font-weight:700;white-space:nowrap}
+.fbal b{font-size:15.5px;font-weight:800;white-space:nowrap}
+.fbal small{font-size:11px;color:var(--accent);font-weight:700}
+.chipsep{flex:0 0 1px;background:var(--line);margin:4px 2px}
+.fprice{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;color:var(--muted);font-weight:700}
+.fprice .field{width:88px;padding:8px 10px;font-size:15px}
+.frow,.fgh{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:right;padding:11px 14px;border-bottom:1px solid var(--line)}
+.list>.frow:last-child{border-bottom:0}
+.fic{flex:0 0 38px;height:38px;border-radius:12px;background:var(--soft);display:grid;place-items:center;font-size:19px}
+.fbd{flex:1;min-width:0;display:flex;flex-direction:column}
+.ft{font-weight:600;font-size:15px}
+.fm{font-size:12.5px;color:var(--muted);margin-top:2px}
+.fam2{font-weight:800;font-size:15px;white-space:nowrap}
+.fam2.income{color:var(--done)}.fam2.expense{color:var(--danger)}
+.frow .av{width:22px;height:22px;flex:0 0 22px;font-size:11px}
+.fb{display:inline-block;font-size:10.5px;font-weight:700;border-radius:8px;padding:1px 6px;margin-inline-start:3px;vertical-align:1px}
+.fb.cr{background:#fff3df;color:var(--warn)}.fb.exp{background:var(--soft);color:var(--muted)}
+.fb.sv{background:var(--accent-soft);color:var(--accent)}.fb.cs{background:#eef6e6;color:#4f7a2a}
+.fgrp .fgh{font-weight:700}
+.fgrp .frow{background:#fbfaf7}
+.chev{font-size:20px;color:var(--faint);transition:transform .2s;transform:rotate(-90deg)}
+.chev.open{transform:rotate(90deg)}
+.fcat{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.fcat:last-child{border-bottom:0}
+select.field{appearance:auto}
 /* calendar */
 .cal{padding:14px 10px}
 .calh{display:flex;align-items:center;justify-content:space-between;padding:0 4px 8px}
@@ -420,7 +454,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "971005983452",
   appId: "1:971005983452:web:357b44270fe013ce72d219",
 };
-const APP_VERSION = '3.4';
+const APP_VERSION = '3.5';
 /* התראות (נפנוף 👋): מפתח VAPID מ־Firebase וכתובת השולח ב־Cloudflare. כל עוד ריקים, הכפתור מוסתר. */
 const PUSH = { vapidKey: 'BJ0FiPH6K_Bs5k9eV-KiIdgCQboGRDXX-vm9n1rnqWzCvNNl6CYCrdjpxDhhXmMaLqiAV1FQfDPUyConKBROgK8', url: 'https://bayit-push.shimonsharon985.workers.dev/' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -663,6 +697,7 @@ async function migrateCatalog4(){
    ===================================================================== */
 const S = {
   user:null, person:null, users:[], ready:false,
+  fin:[], finMeta:null, finDenied:false, finMonth:null, finFilter:'all', finSort:'time', finDir:'desc', finMin:'', finMax:'', finOpen:{},
   events:[], eventsDenied:false, calMonth:null, calSel:null, defs:[], daily:{}, weekly:{}, monthly:{}, monthId:null, openDesc:new Set(), comps:[], compsLoaded:false, statMonth:null, cats:[], prods:[], missing:{},
   dayId:null, weekId:null,
   main: 'tasks', taskTab: 'daily',   // בכל פתיחה: משימות יומיות
@@ -694,6 +729,9 @@ function subscribe(){
   unsubs.push(B.watchCol('products', d => { S.prods=d; mark('prods'); paint(); }, onErr));
   unsubs.push(B.watchCol('completions', d => { S.comps=d; S.compsLoaded=true; S.compsDenied=false; if(S.main==='stats') paint(); },
     e => { console.warn(e); S.compsDenied = e?.code==='permission-denied'; S.compsLoaded = true; if(S.main==='stats') paint(); }));
+  unsubs.push(B.watchCol('finances', d => { S.fin=d; S.finDenied=false; if(S.main==='fin') paint(); },
+    e => { console.warn(e); S.finDenied = e?.code==='permission-denied'; if(S.main==='fin') paint(); }));
+  unsubs.push(B.watchCol('meta', d => { S.finMeta = d.find(x => x.id==='finance') || null; if(S.main==='fin') paint(); }, e => console.warn(e)));
   unsubs.push(B.watchCol('events', d => { S.events=d; S.eventsDenied=false; if(S.main==='cal') paint(); },
     e => { console.warn(e); S.eventsDenied = e?.code==='permission-denied'; if(S.main==='cal') paint(); }));
   unsubs.push(B.watchCol('missing', d => { S.missing=Object.fromEntries(d.map(x=>[x.id,x])); mark('missing'); paint(); }, onErr));
@@ -814,6 +852,7 @@ function paint(){
   if(S.main==='tasks'){ paintStrip(); paintSummary(); S.taskTab==='daily' ? paintDaily() : S.taskTab==='weekly' ? paintWeekly() : paintMonthly(); }
   else if(S.main==='stats') paintStats();
   else if(S.main==='cal') paintCal();
+  else if(S.main==='fin') paintFin();
   else { S.shopTab==='catalog' ? paintCatalog() : paintList(); }
 }
 
@@ -830,11 +869,12 @@ function buildShell(){
       <button data-act="main" data-v="tasks" class="${S.main==='tasks'?'on':''}">משימות</button>
       <button data-act="main" data-v="shop" class="${S.main==='shop'?'on':''}">קניות<span id="missBadge"></span></button>
       <button data-act="main" data-v="cal" class="${S.main==='cal'?'on':''}">יומן</button>
+      <button data-act="main" data-v="fin" class="${S.main==='fin'?'on':''}">כספים</button>
     </div>
     <div id="offline" class="offline-bar hidden">אין חיבור לאינטרנט. מה שתשנו יישמר כשהחיבור יחזור.</div>
   </div>
   <main>
-    ${S.main==='stats' || S.main==='cal' ? `<div id="body"></div>` : S.main==='tasks' ? `
+    ${S.main==='stats' || S.main==='cal' || S.main==='fin' ? `<div id="body"></div>` : S.main==='tasks' ? `
       <div class="weekstrip" id="weekstrip"></div>
       <div class="hero" id="summary"></div>
       <div class="seg small" style="margin-bottom:14px">
@@ -1442,6 +1482,228 @@ function paintList(){
 }
 
 /* =====================================================================
+   כספים: אותו עיקרון כמו באפליקציית ניהול הזמן, משותף לשניכם.
+   תנועה = finances/{id}. היתרות מחושבות מהתנועות + תיקון (offset) ששמור ב־meta/finance,
+   כך ש"עדכון יתרה" לא יוצר תנועה ברשימה. אשראי נספר כהוצאה בחודש הקנייה ולא נוגע בעו"ש;
+   רק "חיוב אשראי" (חיוב הבנק) מוריד מהעו"ש ולא נספר כהוצאה נוספת.
+   ===================================================================== */
+const FIN_CATS = ['הוצאות ובזבוזים','קניות אוכל','אוכל בחוץ','נסיעות','תשלומים','תרומות','חסכונות והשקעות','הכנסות'];
+const FIN_SAVINGS_SUBS = ['חיסכון בבנק','עסק','שוק ההון'];
+const FIN_INCOME = 'הכנסות', FIN_SAVINGS = 'חסכונות והשקעות', FIN_CREDIT = 'עדכון אשראי';
+const FIN_ICONS = {'הוצאות ובזבוזים':'🛍️','קניות אוכל':'🛒','אוכל בחוץ':'🍽️','נסיעות':'🚗','תשלומים':'🧾','תרומות':'💝','חסכונות והשקעות':'🐷','הכנסות':'💰','עדכון אשראי':'💳'};
+const finIcon = c => FIN_ICONS[c] || '💸';
+const money = n => (Math.round(n*100)/100).toLocaleString('he-IL', {maximumFractionDigits:2}) + ' ₪';
+const finMonth = () => S.finMonth || S.dayId.slice(0,7);
+const finMeta = () => ({checkingOffset:0, cashOffset:0, savingsOffset:0, ...(S.finMeta||{})});
+const finCats = () => (S.finMeta?.categories?.length ? S.finMeta.categories : FIN_CATS);
+const finEffective = f => f.date <= S.dayId;
+function finBalances(){
+  let checking = 0, cash = 0, savings = 0;
+  for(const f of S.fin){
+    const eff = finEffective(f), sgn = f.type==='income' ? 1 : -1;
+    if(f.method==='cash'){ if(eff) cash += sgn*f.amount; }
+    else if(f.method!=='credit' && eff) checking += sgn*f.amount;   // אשראי לא נוגע בעו"ש
+    if(eff && f.type==='expense' && f.category===FIN_SAVINGS) savings += f.amount;
+    if(eff && f.type==='income' && f.fromSavings) savings -= f.amount;
+  }
+  const m = finMeta();
+  return {checking: checking + m.checkingOffset, cash: cash + m.cashOffset, savings: savings + m.savingsOffset};
+}
+const updMeta = fn => B.tx('meta/finance', prev => { const cur = {checkingOffset:0, cashOffset:0, savingsOffset:0, ...(prev||{})}; return {...cur, ...fn(cur), updatedBy:S.person, updatedAt:now()}; });
+
+function finRow(f){
+  const who = PEOPLE[f.by] ? `<span class="av ${f.by}">${pname(f.by).charAt(0)}</span>` : '';
+  const expected = !finEffective(f) ? '<span class="fb exp">צפוי</span>' : '';
+  if(f.category===FIN_CREDIT) return `<button class="frow" data-act="fin-edit" data-id="${f.id}">
+    <span class="fic">💳</span><span class="fbd"><span class="ft">חיוב אשראי מהעו"ש ${expected}</span><span class="fm">חיוב בנקאי, לא הוצאה חדשה · ${dm(f.date)}</span></span>
+    <span class="fam2 muted">-${money(f.amount)}</span>${who}</button>`;
+  const badges = (f.type==='expense' && f.method==='credit' ? '<span class="fb cr">אשראי</span>' : '') + expected
+    + (f.type==='income' && f.fromSavings ? '<span class="fb sv">מהחיסכון</span>' : '') + (f.method==='cash' ? '<span class="fb cs">מזומן</span>' : '');
+  return `<button class="frow" data-act="fin-edit" data-id="${f.id}">
+    <span class="fic">${finIcon(f.category)}</span>
+    <span class="fbd"><span class="ft">${esc(f.title)} ${badges}</span><span class="fm">${esc(f.category)}${f.subCategory ? ' · '+esc(f.subCategory) : ''} · ${dm(f.date)}</span></span>
+    <span class="fam2 ${f.type}">${f.type==='income'?'+':'-'}${money(f.amount)}</span>${who}</button>`;
+}
+
+function paintFin(){
+  const body = $('#body');
+  if(S.finDenied){ body.innerHTML = `<div class="card"><div class="empty"><div class="big">🔒</div><b>הכספים ייפתחו בקרוב</b><div class="small" style="margin-top:6px">צריך לעדכן הרשאה בשרת.</div></div></div>`; return; }
+  const mk = finMonth(), [y, m] = mk.split('-').map(Number), isNow = mk === S.dayId.slice(0,7);
+  const monthTx = S.fin.filter(f => f.month === mk);
+  // העברה לחיסכון או ממנו היא לא הכנסה ולא הוצאה; חיוב אשראי לא נספר פעמיים
+  const income = monthTx.filter(f => f.type==='income' && !f.fromSavings).reduce((a,f)=>a+f.amount, 0);
+  const expense = monthTx.filter(f => f.type==='expense' && f.category!==FIN_CREDIT && f.category!==FIN_SAVINGS).reduce((a,f)=>a+f.amount, 0);
+  const bal = finBalances();
+  const mn = parseFloat(S.finMin), mx = parseFloat(S.finMax), priceOn = !isNaN(mn) || !isNaN(mx);
+  const list = monthTx.filter(f => (S.finFilter==='all' || f.type===S.finFilter) && (isNaN(mn) || f.amount>=mn) && (isNaN(mx) || f.amount<=mx));
+  const byDate = (a,b) => a.date!==b.date ? (a.date<b.date?1:-1) : (b.createdAt||0)-(a.createdAt||0);
+  let rows;
+  if(!list.length) rows = `<div class="list"><div class="empty small">${priceOn || monthTx.length ? 'אין תנועות שמתאימות לסינון' : isNow ? 'אין עדיין תנועות החודש' : `אין תנועות ב${MONTHS[m-1]}`}</div></div>`;
+  else if(S.finSort==='category'){
+    const g = {}; for(const f of list) (g[f.category] = g[f.category] || []).push(f);
+    const sum = c => g[c].reduce((a,f)=>a+f.amount, 0);
+    rows = Object.keys(g).sort((a,b) => sum(b)-sum(a)).map(c => `<div class="list fgrp">
+      <button class="fgh" data-act="fin-grp" data-v="${esc(c)}"><span class="fic">${finIcon(c)}</span><span class="fbd"><span class="ft">${c===FIN_CREDIT ? 'חיובי אשראי מהעו"ש' : esc(c)} <span class="muted small">(${g[c].length})</span></span></span>
+        <span class="fam2 ${c===FIN_INCOME?'income':'expense'}">${money(sum(c))}</span><span class="chev ${S.finOpen[c]?'open':''}">‹</span></button>
+      ${S.finOpen[c] ? g[c].sort(byDate).map(finRow).join('') : ''}</div>`).join('');
+  }
+  else { const dir = S.finDir==='asc' ? 1 : -1;
+    rows = `<div class="list">${[...list].sort(S.finSort==='price' ? (a,b) => a.amount===b.amount ? byDate(a,b) : (a.amount-b.amount)*dir : byDate).map(finRow).join('')}</div>`; }
+
+  body.innerHTML = `
+  <div class="facts"><button class="pill me" data-act="fin-add">＋ תנועה</button><button class="pill ghost" data-act="fin-charge">💳 חיוב אשראי</button><button class="pill ghost round" data-act="fin-cats" aria-label="ניהול קטגוריות">✏️</button></div>
+  <div class="mnav">
+    <button class="mbtn" data-act="fin-month" data-v="-1" aria-label="חודש קודם">›</button>
+    <div class="mlabel"><b>${MONTHS[m-1]}</b> ${y}${isNow ? '<span class="now">החודש</span>' : ''}</div>
+    <button class="mbtn" data-act="fin-month" data-v="1" aria-label="חודש הבא">‹</button></div>
+  ${isNow ? '' : `<button class="link-btn" style="display:block;margin:-10px auto 6px" data-act="fin-now">חזרה לחודש הנוכחי</button>`}
+  <div class="fhero">
+    <div><span>${isNow ? 'הכנסות החודש' : 'הכנסות ב'+MONTHS[m-1]}</span><b>${money(income)}</b></div>
+    <div><span>${isNow ? 'הוצאות החודש' : 'הוצאות ב'+MONTHS[m-1]}</span><b>${money(expense)}</b></div>
+  </div>
+  <div class="fbal">
+    <button data-act="fin-bal" data-v="checking"><span>🏦 יתרת עו"ש</span><b>${money(bal.checking)}</b><small>עדכון יתרה</small></button>
+    <button data-act="fin-bal" data-v="cash"><span>💵 יתרת מזומן</span><b>${money(bal.cash)}</b><small>עדכון יתרה</small></button>
+    <button data-act="fin-bal" data-v="savings"><span>🐷 יתרת חיסכון</span><b>${money(bal.savings)}</b><small>עדכון יתרה</small></button>
+  </div>
+  <div class="chips">${[['all','הכול'],['income','הכנסות'],['expense','הוצאות']].map(([k,l]) => `<button class="chip ${S.finFilter===k?'on':''}" data-act="fin-filter" data-v="${k}">${l}</button>`).join('')}
+</div>
+  <div class="chips">${[['time','לפי זמן'],['category','לפי קטגוריה'],['price','לפי מחיר' + (S.finSort==='price' ? (S.finDir==='asc' ? ' ↑' : ' ↓') : '')]].map(([k,l]) => `<button class="chip ${S.finSort===k?'on':''}" data-act="fin-sort" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="fprice"><span>סינון מחיר</span><input class="field" id="finMin" type="number" inputmode="decimal" min="0" placeholder="מ־" value="${esc(S.finMin)}"><input class="field" id="finMax" type="number" inputmode="decimal" min="0" placeholder="עד" value="${esc(S.finMax)}">${priceOn ? '<button class="link-btn" data-act="fin-clear">נקה</button>' : ''}</div>
+  ${rows}`;
+  body.querySelectorAll('#finMin,#finMax').forEach(i => i.onchange = () => { S.finMin = $('#finMin').value; S.finMax = $('#finMax').value; paintFin(); });
+}
+
+function finSheet(tx, forceNew){
+  const isNew = forceNew ?? !tx, cats = [...finCats()];
+  let cat = tx ? tx.category : cats[0], method = tx ? (tx.method || 'checking') : 'checking';
+  if(tx && !cats.includes(cat)) cats.push(cat);
+  sheet(`<h2>${isNew ? 'תנועה חדשה' : 'עריכת תנועה'}</h2>
+    <label class="l">קטגוריה</label>
+    <select class="field" id="c">${cats.map(c => `<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
+    <button class="link-btn" id="nc">＋ קטגוריה חדשה</button>
+    <div id="subw"><label class="l">תת־קטגוריה</label><select class="field" id="sub">${FIN_SAVINGS_SUBS.map(x => `<option ${tx?.subCategory===x?'selected':''}>${x}</option>`).join('')}</select></div>
+    <label class="l" id="ml"></label>
+    <div class="pick3" id="mp"><button data-m="checking">עו"ש</button><button data-m="cash">מזומן</button><button data-m="credit">אשראי</button></div>
+    <label class="tgl" id="fsw"><input type="checkbox" id="fs" ${tx?.fromSavings?'checked':''}> ההכנסה הזו משיכה מהחיסכון</label>
+    <label class="l">כותרת</label><input class="field" id="t" value="${esc(tx?.title||'')}" autocomplete="off">
+    <div class="tmr"><div><label class="l">סכום (₪)</label><input class="field" id="a" type="number" inputmode="decimal" min="0" step="0.1" value="${tx?.amount ?? ''}"></div>
+      <div><label class="l">תאריך ביצוע</label><input class="field" id="d" type="date" value="${tx?.date || S.dayId}"></div></div>
+    <button class="btn primary" id="ok">${isNew ? 'הכנס' : 'שמירה'}</button>
+    ${isNew ? '' : '<button class="btn danger" id="del">מחיקת התנועה</button>'}
+    <button class="btn" id="cn">ביטול</button>`, sh => {
+    const draw = () => {
+      const inc = cat===FIN_INCOME;
+      if(inc && method==='credit') method = 'checking';
+      $('#subw',sh).classList.toggle('hidden', cat!==FIN_SAVINGS);
+      $('#fsw',sh).classList.toggle('hidden', !inc);
+      $('#ml',sh).textContent = inc ? 'הכסף נכנס ל' : 'אמצעי תשלום';
+      sh.querySelectorAll('[data-m]').forEach(b => { b.classList.toggle('on', b.dataset.m===method); b.classList.toggle('both', true); b.classList.toggle('hidden', inc && b.dataset.m==='credit'); });
+      $('#mp',sh).style.gridTemplateColumns = inc ? '1fr 1fr' : '';
+    };
+    $('#c',sh).onchange = e => { cat = e.target.value; draw(); };
+    sh.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { method = b.dataset.m; draw(); });
+    $('#nc',sh).onclick = async () => {
+      const draft = {...(tx||{}), category:cat, subCategory:$('#sub',sh).value, method, fromSavings:$('#fs',sh).checked, title:$('#t',sh).value, amount:parseFloat($('#a',sh).value) || '', date:$('#d',sh).value};
+      const name = await askText('קטגוריה חדשה', '', 'הוספה');
+      finSheet({...draft, category:name || cat}, isNew);
+      if(name && !finCats().includes(name)) updMeta(m => ({categories:[...(m.categories?.length ? m.categories : FIN_CATS), name]})).catch(err => toast(errMsg(err), true));
+    };
+    draw();
+    $('#cn',sh).onclick = () => closeSheet();
+    if(isNew) setTimeout(() => $('#t',sh).focus(), 280);
+    $('#ok',sh).onclick = async () => {
+      const title = $('#t',sh).value.trim(), amount = parseFloat($('#a',sh).value), date = $('#d',sh).value || S.dayId;
+      if(!title) return toast('צריך לכתוב כותרת', true);
+      if(!(amount > 0)) return toast('צריך סכום', true);
+      const type = cat===FIN_INCOME ? 'income' : 'expense';
+      const data = {category:cat, subCategory: cat===FIN_SAVINGS ? $('#sub',sh).value : null, title, amount, type, date, month:date.slice(0,7),
+        method, fromSavings: type==='income' && $('#fs',sh).checked, updatedBy:S.person, updatedAt:now()};
+      closeSheet();
+      try{
+        if(isNew) await B.set(`finances/${B.newId()}`, {...data, by:S.person, createdAt:now()});
+        else await B.set(`finances/${tx.id}`, data, true);
+        toast(isNew ? 'התנועה נוספה' : 'נשמר');
+      }catch(err){ toast(errMsg(err), true); }
+    };
+    if(!isNew) $('#del',sh).onclick = () => finDelete(tx);
+  });
+}
+async function finDelete(tx){
+  if(!(await confirmSheet('למחוק את התנועה?', esc(tx.category===FIN_CREDIT ? 'חיוב אשראי' : tx.title) + ' · ' + money(tx.amount)))) return;
+  try{ await B.del(`finances/${tx.id}`); toast('התנועה נמחקה'); }catch(err){ toast(errMsg(err), true); }
+}
+function creditChargeSheet(tx){
+  sheet(`<h2>${tx ? 'עריכת חיוב אשראי' : 'חיוב אשראי'}</h2>
+    <p class="muted small">הסכום שחברת האשראי חייבה את חשבון הבנק. הוא יורד מיתרת העו"ש בתאריך החיוב, ולא נספר כהוצאה נוספת (ההוצאות עצמן כבר נרשמו כשקניתם באשראי).</p>
+    <div class="tmr"><div><label class="l">סכום החיוב (₪)</label><input class="field" id="a" type="number" inputmode="decimal" min="0" step="0.1" value="${tx?.amount ?? ''}"></div>
+      <div><label class="l">תאריך החיוב</label><input class="field" id="d" type="date" value="${tx?.date || S.dayId}"></div></div>
+    <button class="btn primary" id="ok">שמירה</button>
+    ${tx ? '<button class="btn danger" id="del">מחיקה</button>' : ''}
+    <button class="btn" id="cn">ביטול</button>`, sh => {
+    $('#cn',sh).onclick = () => closeSheet();
+    if(tx) $('#del',sh).onclick = () => finDelete(tx);
+    $('#ok',sh).onclick = async () => {
+      const amount = parseFloat($('#a',sh).value), date = $('#d',sh).value || S.dayId;
+      if(!(amount > 0)) return toast('צריך סכום', true);
+      const data = {category:FIN_CREDIT, subCategory:null, title:'חיוב אשראי', amount, type:'expense', date, month:date.slice(0,7), method:'checking', fromSavings:false, updatedBy:S.person, updatedAt:now()};
+      closeSheet();
+      try{ tx ? await B.set(`finances/${tx.id}`, data, true) : await B.set(`finances/${B.newId()}`, {...data, by:S.person, createdAt:now()}); toast('נשמר'); }
+      catch(err){ toast(errMsg(err), true); }
+    };
+  });
+}
+const BAL_INFO = {checking:{title:'עדכון יתרת עו"ש', word:'בעו"ש', key:'checkingOffset'}, cash:{title:'עדכון יתרת מזומן', word:'במזומן', key:'cashOffset'}, savings:{title:'עדכון יתרת חיסכון', word:'בחיסכון', key:'savingsOffset'}};
+function balanceSheet(kind){
+  const info = BAL_INFO[kind]; if(!info) return;
+  const cur = finBalances()[kind];
+  sheet(`<h2>${info.title}</h2>
+    <p class="muted small">כתבו את היתרה האמיתית ${info.word}. זה רק מעדכן את המספר שמוצג, ולא נוצרת תנועה חדשה ברשימה.</p>
+    <label class="l">יתרה בפועל (₪)</label><input class="field" id="v" type="number" inputmode="decimal" step="0.1" value="${Math.round(cur*100)/100}">
+    <button class="btn primary" id="ok">אישור</button>
+    ${kind==='cash' ? `<h3 class="sec" style="margin-top:22px">הפקדת מזומן לעו"ש</h3>
+    <p class="muted small" style="margin-top:0">הסכום יורד מיתרת המזומן ומתווסף ליתרת העו"ש. לא נספר כהכנסה או כהוצאה.</p>
+    <label class="l">סכום שהופקד (₪)</label><input class="field" id="dep" type="number" inputmode="decimal" min="0" step="0.1">
+    <button class="btn" id="depok">הפקדתי</button>` : ''}
+    <button class="btn" id="cn">ביטול</button>`, sh => {
+    $('#cn',sh).onclick = () => closeSheet();
+    $('#ok',sh).onclick = async () => {
+      const target = parseFloat($('#v',sh).value); if(isNaN(target)) return toast('צריך מספר', true);
+      closeSheet();
+      // התיקון מחושב מחדש בתוך העסקה, לפי התנועות שכבר נטענו, כדי ששני מכשירים לא ידרסו זה את זה
+      try{ await updMeta(m => { const base = finBalances()[kind] - finMeta()[info.key]; return {[info.key]: target - base}; }); toast('היתרה עודכנה'); }
+      catch(err){ toast(errMsg(err), true); }
+    };
+    if(kind==='cash') $('#depok',sh).onclick = async () => {
+      const a = parseFloat($('#dep',sh).value); if(!(a > 0)) return toast('צריך סכום', true);
+      closeSheet();
+      try{ await updMeta(m => ({cashOffset: m.cashOffset - a, checkingOffset: m.checkingOffset + a})); toast('ההפקדה נרשמה'); }
+      catch(err){ toast(errMsg(err), true); }
+    };
+  });
+}
+function finCatsSheet(){
+  const cats = finCats();
+  sheet(`<h2>קטגוריות כספים</h2>
+    <div class="list">${cats.map((c,i) => `<div class="fcat"><span>${finIcon(c)} ${esc(c)}</span>${c===FIN_INCOME || c===FIN_SAVINGS ? '' : `<button class="pill ghost" data-i="${i}">מחיקה</button>`}</div>`).join('')}</div>
+    <label class="l">קטגוריה חדשה</label><input class="field" id="n" autocomplete="off">
+    <button class="btn primary" id="ok">הוספה</button><button class="btn" id="cn">סגירה</button>`, sh => {
+    $('#cn',sh).onclick = () => closeSheet();
+    $('#ok',sh).onclick = async () => {
+      const name = $('#n',sh).value.trim(); if(!name) return;
+      if(cats.includes(name)) return toast('כבר יש קטגוריה בשם הזה', true);
+      try{ await updMeta(m => ({categories:[...(m.categories?.length ? m.categories : FIN_CATS), name]})); finCatsSheet(); }catch(err){ toast(errMsg(err), true); }
+    };
+    sh.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
+      const c = cats[+b.dataset.i];
+      if(!(await confirmSheet('למחוק את הקטגוריה?', `"${esc(c)}". תנועות קיימות עם הקטגוריה הזו יישארו כמו שהן.`))) return finCatsSheet();
+      try{ await updMeta(m => ({categories:(m.categories?.length ? m.categories : FIN_CATS).filter(x => x!==c)})); }catch(err){ toast(errMsg(err), true); }
+      finCatsSheet();
+    });
+  });
+}
+
+/* =====================================================================
    גיליון תחתון (Bottom sheet)
    ===================================================================== */
 function sheet(html, mount){
@@ -1745,6 +2007,17 @@ app.addEventListener('click', async e => {
       try{ await B.set(`categories/${B.newId()}`, {name, order:Math.max(0,...S.cats.map(c=>c.order))+1}); toast('הקטגוריה נוספה'); }catch(err){ toast(errMsg(err), true); } break; }
     case 'menu': menuSheet(); break;
     case 'wave': wave(); break;
+    case 'fin-add': finSheet(); break;
+    case 'fin-edit': { const f = S.fin.find(x=>x.id===id); if(f) (f.category===FIN_CREDIT ? creditChargeSheet(f) : finSheet(f)); break; }
+    case 'fin-charge': creditChargeSheet(); break;
+    case 'fin-cats': finCatsSheet(); break;
+    case 'fin-bal': balanceSheet(v); break;
+    case 'fin-month': { const [yy,mm] = finMonth().split('-').map(Number); const t = new Date(Date.UTC(yy, mm-1+(+v), 1)); const k = `${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}`; S.finMonth = k===S.dayId.slice(0,7) ? null : k; paintFin(); break; }
+    case 'fin-now': S.finMonth = null; paintFin(); break;
+    case 'fin-filter': S.finFilter = v; paintFin(); break;
+    case 'fin-sort': if(v==='price') S.finDir = S.finSort==='price' && S.finDir==='desc' ? 'asc' : 'desc'; S.finSort = v; paintFin(); break;
+    case 'fin-grp': S.finOpen[v] = !S.finOpen[v]; paintFin(); break;
+    case 'fin-clear': S.finMin = S.finMax = ''; paintFin(); break;
     case 'calDay': S.calSel = v; paintCal(); break;
     case 'calMonth': { const [yy,mm] = dateParts(S.calMonth+'-01'); const t = new Date(Date.UTC(yy, mm-1+(+v), 1)); S.calMonth = `${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}`; paintCal(); break; }
     case 'calToday': S.calMonth = S.dayId.slice(0,7); S.calSel = S.dayId; paintCal(); break;
