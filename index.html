@@ -512,6 +512,7 @@
   .dlv-scan-btn{width:100%;margin-bottom:12px;}
   .dlv-scan-status{font-size:13px;font-weight:700;line-height:1.45;margin:-4px 0 10px;color:var(--text-muted);}
   .dlv-scan-status:empty{display:none;}
+  .dlv-scan-retry{display:block;width:100%;margin-top:8px;}
   .dlv-submit{width:100%;padding:15px;font-size:16px;margin-top:16px;}
   .dlv-close{width:100%;margin-top:8px;}
   .dlv-update-table{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:var(--shadow);margin-bottom:20px;overflow:hidden;}
@@ -4940,9 +4941,27 @@ async function restoreIdeaImages(map){
 const DLV_SCAN_FIELDS = [['name','dlvNameInput'],['phone','dlvPhoneInput'],['street','dlvStreetInput'],['house','dlvHouseInput'],['barcode','dlvBarcodeInput'],['note','dlvNoteInput']];
 function dlvShowScanStatus(){
   const el = document.getElementById('dlvScanStatus');
-  if(el) el.textContent = dlvForm && dlvForm.scan ? dlvForm.scan.status : '';
+  if(!el) return;
+  const scan = dlvForm && dlvForm.scan;
+  el.textContent = scan ? scan.status : '';
+  if(scan && scan.action){
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn secondary dlv-scan-retry';
+    b.textContent = scan.action==='key' ? '🔑 הגדרת מפתח וזיהוי' : '🔄 נסה לזהות שוב';
+    b.onclick = () => { if(scan.action==='key' && !dlvAskScanKey()) return; dlvRunScan(scan); };
+    el.appendChild(b);
+  }
 }
-function dlvSetScanStatus(scan, text){ scan.status = text; dlvShowScanStatus(); }
+// action: '' | 'retry' | 'key' - which button is offered under the message.
+function dlvSetScanStatus(scan, text, action){ scan.status = text; scan.action = action||''; dlvShowScanStatus(); }
+function dlvAskScanKey(){
+  const key = (prompt('הדבק כאן את מפתח ה-API של Google (מתחיל בדרך כלל ב-AIza). מוציאים אותו בחינם ב-aistudio.google.com', state.googleApiKey||'')||'').trim();
+  if(!key) return false;
+  state.googleApiKey = key;
+  dlvSave();
+  return true;
+}
 async function handleDlvLabel(event){
   const file = event.target.files[0];
   event.target.value = '';
@@ -4950,40 +4969,61 @@ async function handleDlvLabel(event){
   if(!file || !form || !document.getElementById('dlvStreetInput')) return;
   const scan = { small:null, at:Date.now(), status:'שומר את הצילום...', itemId:null, before:{} };
   DLV_SCAN_FIELDS.forEach(([k,id])=>{ scan.before[k] = document.getElementById(id).value; });
-  let large;
   try{
     scan.small = await resizeImageToBlob(file, 1280, 0.75);
-    large = await resizeImageToBlob(file, 1800, 0.85);
+    scan.large = await resizeImageToBlob(file, 1800, 0.85);
   }catch(e){ dlvToast('לא הצלחתי לקרוא את התמונה. נסה לצלם שוב'); return; }
   if(dlvForm!==form) return;
   form.scan = scan;
-  if(!state.googleApiKey){ dlvSetScanStatus(scan, '📷 הצילום יישמר עם המשלוח. לזיהוי אוטומטי צריך להגדיר מפתח AI במסך תזונה.'); return; }
+  dlvRunScan(scan);
+}
+async function dlvRunScan(scan){
+  if(!state.googleApiKey){ dlvSetScanStatus(scan, '📷 הצילום יישמר עם המשלוח, אבל אין באפליקציה מפתח של Google ולכן אין זיהוי.', 'key'); return; }
   if(!state.labelScanConsent){
     const ok = confirm('כדי לזהות את הפרטים, צילום המדבקה (שם, כתובת וטלפון של הלקוח) יישלח ל-Google דרך המפתח שלך. במפתח חינמי Google רשאית להשתמש בתוכן לשיפור המוצרים שלה.\n\nאישור = לזהות אוטומטית מעכשיו.\nביטול = רק לשמור את הצילום ולמלא ידנית.');
-    if(!ok){ dlvSetScanStatus(scan, '📷 הצילום יישמר עם המשלוח. מלא את הפרטים ידנית.'); return; }
+    if(!ok){ dlvSetScanStatus(scan, '📷 הצילום יישמר עם המשלוח. מלא את הפרטים ידנית.', 'retry'); return; }
     state.labelScanConsent = true;
     dlvSave();
   }
   dlvSetScanStatus(scan, '⏳ מזהה את הפרטים...');
   try{
-    dlvApplyScan(scan, dlvCleanScan(await readDlvLabelAI(large)));
+    let raw;
+    try{ raw = await readDlvLabelAI(scan.large, 'gemini-3.8-flash'); }
+    catch(e){
+      if(e.keyProblem || e.offline) throw e;
+      // Busy, out of quota or an unusable answer: the lighter model has its own free quota.
+      dlvSetScanStatus(scan, '⏳ מנסה בדרך נוספת...');
+      try{ raw = await readDlvLabelAI(scan.large, 'gemini-3.5-flash-lite'); }
+      catch(e2){ throw e2.status || !e.status ? e2 : e; }
+    }
+    dlvApplyScan(scan, dlvCleanScan(raw));
   }catch(e){
-    dlvSetScanStatus(scan, `⚠️ הזיהוי לא הצליח${e.name==='AbortError' ? ' (אין תשובה)' : (e.status===429 ? ' (נגמרה המכסה של המפתח כרגע)' : '')}. הצילום יישמר, מלא את הפרטים ידנית.`);
+    dlvSetScanStatus(scan, `⚠️ הזיהוי לא הצליח: ${dlvScanErrorText(e)} הצילום יישמר בכל מקרה.`, e.keyProblem ? 'key' : 'retry');
+    if(scan.itemId) dlvToast('המשלוח נשמר, אבל המדבקה לא זוהתה');
     console.warn('Label scan failed', e.status||e.name);
   }
 }
-async function readDlvLabelAI(blob){
+function dlvScanErrorText(e){
+  if(e.offline) return 'אין חיבור לאינטרנט או שהשרת לא זמין.';
+  if(e.name==='AbortError') return 'Google לא ענתה בזמן.';
+  if(e.keyProblem) return `המפתח של Google לא תקין או חסום (${e.status}).`;
+  if(e.status===429) return 'נגמרה המכסה של המפתח כרגע. נסה שוב בעוד דקה, או מחר.';
+  if(e.status>=500) return `השרת של Google עמוס כרגע (${e.status}).`;
+  return e.status ? `שגיאה ${e.status}: ${e.detail||''}` : 'התקבלה תשובה לא ברורה.';
+}
+async function readDlvLabelAI(blob, model){
   const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
   const streets = DELIVERY_TOWNS.map(t=>`${t}: ${[...new Set([...dlvStreets(t).map(x=>x.name), ...(t==='אלקנה' ? [DLV_SHIR_STREET, ...DELIVERY_ELKANA_MAP.map(l=>l.name)] : [])])].join(', ')}`).join('\n');
   const str = description => ({ type:'string', description });
   const abort = new AbortController();
-  const timer = setTimeout(()=>abort.abort(), 45000);
+  const timer = setTimeout(()=>abort.abort(), 35000);
   try{
-    const response = await fetch(NUTRITION_PROXY_URL, {
+    let response;
+    try{ response = await fetch(NUTRITION_PROXY_URL, {
       method:'POST', signal:abort.signal,
       headers:{ 'Content-Type':'application/json', 'x-goog-api-key':state.googleApiKey },
       body:JSON.stringify({
-        model:'gemini-3.8-flash',
+        model,
         store:false,
         input:[
           { type:'text', text:`This is a photo of a shipping label on a package in Israel. Read the details of the RECIPIENT (not the sender or the courier company) and report them with the tool.
@@ -5007,11 +5047,25 @@ If the printed street is one of these streets with a slightly different spelling
         generation_config:{ thinking_level:'low', tool_choice:{ allowed_tools:{ mode:'any', tools:['report_label'] } } }
       })
     });
-    if(!response.ok){ const err = new Error('server'); err.status = response.status; throw err; }
-    const data = await response.json();
-    const step = (data.steps||[]).find(x=>x.type==='function_call');
-    if(!step) throw new Error('no answer');
-    return typeof step.arguments==='string' ? JSON.parse(step.arguments) : step.arguments;
+    }catch(e){ if(e.name!=='AbortError') e.offline = true; throw e; }
+    if(!response.ok){
+      const err = new Error('server');
+      err.status = response.status;
+      const body = await response.text().catch(()=>'');
+      try{ const j = JSON.parse(body); const x = (Array.isArray(j) ? j[0] : j).error; err.detail = typeof x==='string' ? x : x.message; }catch(_){}
+      // Google may quote the key back in an error; never show it.
+      err.detail = String(err.detail||'').split(state.googleApiKey).join('***').replace(/AIza[\w-]+/g,'***').slice(0,140);
+      err.keyProblem = err.status===401 || err.status===403 || /api key|API_KEY/i.test(body.slice(0,2000));
+      throw err;
+    }
+    const steps = (await response.json()).steps||[];
+    const call = steps.find(x=>x.type==='function_call');
+    if(call) return typeof call.arguments==='string' ? JSON.parse(call.arguments) : call.arguments;
+    // Some answers come back as text; accept them when they hold the same JSON.
+    const text = steps.flatMap(x=>Array.isArray(x.content) ? x.content : []).map(c=>c.text||'').join('');
+    const json = text.match(/\{[\s\S]*\}/);
+    if(!json) throw new Error('no answer');
+    return JSON.parse(json[0]);
   }finally{ clearTimeout(timer); }
 }
 // Spelling variants of the same name compare equal: תקוה/תקווה, ארזים/ה ארזים, quotes and hyphens.
@@ -5051,7 +5105,7 @@ function dlvApplyScan(scan, r){
   }else if(dlvPlacement && dlvPlacement.scan===scan){
     ['name','phone','barcode','note','house'].forEach(k=>{ if(r[k] && !dlvPlacement[k]) dlvPlacement[k] = r[k]; });
   }
-  dlvSetScanStatus(scan, status);
+  dlvSetScanStatus(scan, status, found.length ? '' : 'retry');
 }
 async function dlvAttachScan(item, scan){
   if(!scan || !scan.small) return;
