@@ -232,6 +232,11 @@
     box-shadow:var(--shadow-md);animation:popIn .18s cubic-bezier(.2,.8,.3,1.1) both;
   }
   .modal h2{margin:0 0 18px;font-size:18px;font-weight:800;letter-spacing:-.01em;}
+  .modal.has-head{padding-top:0;}
+  .modal-head{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin:0 -24px 12px;padding:14px 24px 10px;background:var(--surface);border-bottom:1px solid var(--border);}
+  .modal .modal-head h2{margin:0;}
+  .modal-x{flex-shrink:0;width:44px;height:44px;border:1.5px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text);font-size:18px;font-weight:800;padding:0;}
   .modal label{display:block;font-size:12.5px;color:var(--text-muted);margin:14px 0 6px;font-weight:700;}
   .modal input[type=text],.modal input[type=tel],.modal input[type=date],.modal input[type=time],.modal input[type=number],.modal select{
     width:100%;padding:12px 13px;border-radius:12px;border:1.5px solid var(--border);background:var(--bg);color:var(--text);font-size:16px;
@@ -845,7 +850,7 @@ function closeModal(){
 function showModal(html){
   document.getElementById('modalRoot').innerHTML =
     `<div class="modal-overlay" onclick="if(event.target===this) closeModal()">
-       <div class="modal">${html}</div>
+       <div class="modal${html.includes('class="modal-head"') ? ' has-head' : ''}">${html}</div>
      </div>`;
   const firstInput = document.querySelector('.modal input, .modal select');
   if(firstInput) firstInput.focus();
@@ -854,7 +859,8 @@ document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); }
 document.addEventListener('focusin', e => {
   const el = e.target;
   if(el.closest && el.closest('.modal') && (el.tagName==='INPUT' || el.tagName==='SELECT' || el.tagName==='TEXTAREA')){
-    setTimeout(() => el.scrollIntoView({ block:'center', behavior:'smooth' }), 300);
+    // Only if the field is still being typed in: a window that dropped the focus right away stays at its top.
+    setTimeout(() => { if(document.activeElement===el) el.scrollIntoView({ block:'center', behavior:'smooth' }); }, 300);
   }
 });
 
@@ -4151,7 +4157,7 @@ function dlvSearchItems(query){
 }
 function openDlvSearch(){
   showModal(`
-    <h2>🔍 חיפוש משלוחים</h2>
+    <div class="modal-head"><h2>🔍 חיפוש משלוחים</h2><button type="button" class="modal-x" onclick="closeModal()" aria-label="סגירה">✕</button></div>
     <input type="text" id="dlvSearchInput" value="${escapeHtml(ui.dlvSearch||'')}" placeholder="שם לקוח, כתובת או טלפון" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
       oninput="dlvRenderSearch()" onkeydown="if(event.key==='Enter') this.blur()">
     <div id="dlvSearchResults" style="margin-top:12px;"></div>
@@ -4525,7 +4531,7 @@ function dlvSavePlacement(){
 /* ---------- Deliveries: editing the route ---------- */
 function openDlvRouteModal(town){
   const prevModal = document.querySelector('.modal');
-  const keepScroll = town && prevModal && document.getElementById('dlvRouteRows') ? prevModal.scrollTop : 0;
+  const keepScroll = town && town===ui.deliveryRouteTown && prevModal && document.getElementById('dlvRouteRows') ? prevModal.scrollTop : 0;
   ui.deliveryRouteTown = town || ui.deliveryRouteTown || DELIVERY_TOWNS[0];
   const t = ui.deliveryRouteTown;
   const rows = dlvStreets(t).map((s,i)=>`
@@ -4537,7 +4543,7 @@ function openDlvRouteModal(town){
       <button type="button" onclick="deleteDlvStreet('${s.id}')" title="מחיקה">🗑️</button>
     </div>`).join('');
   showModal(`
-    <h2>סדר רחובות</h2>
+    <div class="modal-head"><h2>סדר רחובות</h2><button type="button" class="modal-x" onclick="closeModal()" aria-label="סגירה">✕</button></div>
     <div class="range-tabs dlv-town-tabs">
       ${DELIVERY_TOWNS.map(x=>`<button type="button" class="tab ${x===t?'active':''}" data-town="${x}" onclick="openDlvRouteModal(this.dataset.town)">${x}</button>`).join('')}
     </div>
