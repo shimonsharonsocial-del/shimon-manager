@@ -506,6 +506,12 @@
   .dlv-large-btn.on{background:var(--primary-tint);border-color:var(--primary);color:var(--primary);}
   .dlv-large-btn.double.on{background:var(--danger-tint);border-color:var(--danger);color:var(--danger);}
   .dlv-row.double .dlv-row-inner{outline:2px solid var(--danger);outline-offset:-1px;}
+  .dlv-found{border:1.5px solid var(--border);border-inline-start-width:6px;border-radius:12px;background:var(--surface);margin-bottom:8px;padding:10px 12px;}
+  .dlv-found.status-delivered{border-inline-start-color:var(--success);}
+  .dlv-found.status-extra{border-inline-start-color:var(--warning);}
+  .dlv-found.status-failed,.dlv-found.status-unavailable{border-inline-start-color:var(--danger);}
+  .dlv-found-main{display:block;width:100%;border:0;background:none;color:var(--text);text-align:start;padding:0;font:inherit;}
+  .dlv-found-date{font-size:12.5px;font-weight:700;color:var(--text-muted);}
   .dlv-photo-btn.call{border-color:var(--success);}
   .dlv-two{display:grid;grid-template-columns:1fr 1fr;gap:0 8px;}
   .dlv-two>div{min-width:0;}
@@ -4037,8 +4043,9 @@ function dlvRouteGroup(i, slot, orderMap, shirStart){
   if(slot) return 1;
   return dlvStreetOrder(orderMap, i) < shirStart ? 0 : 2;
 }
+const DLV_STATUS_TEXT = { delivered:'✓ נמסר', extra:'✉️ נמסר ונשלח בוואטסאפ', failed:'✕ כשל', unavailable:'👎🏼 לא זמין' };
 function dlvRowHtml(i){
-  const stateText = { delivered:'✓ נמסר', extra:'✉️ נמסר ונשלח בוואטסאפ', failed:'✕ כשל', unavailable:'👎🏼 לא זמין' }[i.status];
+  const stateText = DLV_STATUS_TEXT[i.status];
   const slot = dlvElkanaSlot(i);
   const meta = [stateText, slot && slot.approx ? 'מיקום משוער' : ''].filter(Boolean).join(' · ');
   return `<div class="dlv-row status-${i.status}${i.double?' double':''}" data-id="${i.id}">
@@ -4082,6 +4089,7 @@ function renderDeliveryList(){
       <button class="icon-btn" onclick="dlvResetList()" title="רשימה חדשה" aria-label="רשימה חדשה">🔄</button>
       <button class="btn secondary" onclick="openDlvHistory()">🕘 היסטוריה</button>
       <button class="btn secondary" onclick="openDlvRouteModal()">🛣️ סדר רחובות</button>
+      <button class="icon-btn" onclick="openDlvSearch()" title="חיפוש" aria-label="חיפוש כתובת או לקוח">🔍</button>
     </div>
     ${isPast ? `<div class="dlv-warning" style="margin:0 0 12px;">אתה צופה ברשימה מ-${dlvDateFull(list.date)}. <button type="button" class="text-btn small" onclick="setDeliveryList('')">חזרה לרשימה הנוכחית</button></div>` : ''}
     <h2 class="dlv-title">מאחורה ברכב${isPast ? ' – '+dlvDateFull(list.date) : ''}</h2>
@@ -4105,10 +4113,7 @@ function dlvLastMarked(listId){
 }
 function dlvJumpToLastMarked(){
   const item = dlvLastMarked(dlvViewedList().id);
-  const row = item && document.querySelector(`.dlv-row[data-id="${item.id}"]`);
-  if(!row) return;
-  row.scrollIntoView({ block:'center', behavior:'smooth' });
-  row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+  if(item) dlvFlashRow(item.id);
 }
 // Keeps the frozen summary line just under the sticky top bar, and shows the "to top" button once scrolled down.
 function dlvUpdateScrollUi(){
@@ -4120,6 +4125,77 @@ function dlvUpdateScrollUi(){
 window.addEventListener('scroll', dlvUpdateScrollUi, { passive:true });
 window.addEventListener('resize', dlvUpdateScrollUi);
 function setDeliveryList(id){ ui.deliveryListId = id || null; closeModal(); render(); }
+/* ---------- Deliveries: search in all lists ---------- */
+// Every word must match. A short number is a house number; a longer one is part of a phone or barcode.
+function dlvSearchItems(query){
+  const q = dlvNorm(query);
+  const digitsOnly = /^[\d\s+()-]+$/.test(q) && q.replace(/\D/g,'').length>=4;
+  const words = (digitsOnly ? [q.replace(/\D/g,'')] : q.split(' ')).filter(w=>!/^(רחוב|רח['׳]?)$/.test(w));
+  if(!words.length) return [];
+  const lists = new Map(state.deliveryLists.map(l=>[l.id,l]));
+  const matches = i => {
+    const text = [i.name, i.street, i.town, i.note, i.barcode].map(v=>dlvLooseKey(v).toLowerCase());
+    const numbers = [i.phone, i.barcode].map(v=>String(v||'').replace(/\D/g,''));
+    const house = `${i.street} ${i.houseNumber||''}`.match(/\d+/g) || [];
+    return words.every(w=>{
+      if(/^\d{1,3}$/.test(w)) return house.includes(w);
+      const digits = w.replace(/\D/g,'');
+      if(/^[\d+()-]+$/.test(w)) return numbers.some(n=>n.includes(digits));
+      const key = dlvLooseKey(w).toLowerCase();
+      return !!key && text.some(t=>t.includes(key));
+    });
+  };
+  return state.deliveryItems.filter(i=>lists.has(i.listId) && matches(i))
+    .sort((a,b)=>dlvListTime(lists.get(b.listId))-dlvListTime(lists.get(a.listId)) || a.position-b.position)
+    .map(item=>({ item, list:lists.get(item.listId) }));
+}
+function openDlvSearch(){
+  showModal(`
+    <h2>🔍 חיפוש משלוחים</h2>
+    <input type="text" id="dlvSearchInput" value="${escapeHtml(ui.dlvSearch||'')}" placeholder="שם לקוח, כתובת או טלפון" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
+      oninput="dlvRenderSearch()" onkeydown="if(event.key==='Enter') this.blur()">
+    <div id="dlvSearchResults" style="margin-top:12px;"></div>
+    <button type="button" class="btn secondary dlv-close" onclick="closeModal()">סגירה</button>
+  `);
+  document.querySelector('.modal-overlay').classList.add('dlv-top');
+  dlvRenderSearch();
+}
+function dlvRenderSearch(){
+  const q = document.getElementById('dlvSearchInput').value;
+  ui.dlvSearch = q;
+  const box = document.getElementById('dlvSearchResults');
+  if(dlvNorm(q).length<2){ box.innerHTML = '<div class="dlv-note">מחפש בכל הרשימות, גם בהיסטוריה. למשל: "כהן", "ברקת 15" או חלק ממספר טלפון.</div>'; return; }
+  const found = dlvSearchItems(q);
+  const shown = found.slice(0,60);
+  box.innerHTML = found.length ? `<div class="dlv-note">נמצאו ${found.length} משלוחים${found.length>shown.length ? `, מוצגים ${shown.length} האחרונים` : ''}. לחיצה פותחת את הרשימה של אותו יום.</div>` + shown.map(({item:i, list})=>{
+    const tel = dlvTelNumber(i.phone), n = (i.photos||[]).length;
+    return `<div class="dlv-found status-${i.status}">
+      <button type="button" class="dlv-found-main" onclick="dlvOpenFound('${i.id}')">
+        <div class="dlv-found-date">${dlvDateFull(list.date)}</div>
+        <div class="dlv-addr"><span class="dlv-town town-${DELIVERY_TOWNS.indexOf(i.town)}">${escapeHtml(i.town)}</span><span>${escapeHtml(i.street)} ${escapeHtml(i.houseNumber||'')}</span>${i.large?'<span>📦</span>':''}${i.double?'<span>🔁</span>':''}</div>
+        ${i.name ? `<div class="dlv-item-note">👤 ${escapeHtml(i.name)}</div>` : ''}
+        ${i.note ? `<div class="dlv-item-note">${escapeHtml(i.note)}</div>` : ''}
+        <div class="dlv-state">${DLV_STATUS_TEXT[i.status] || 'לא סומן'}</div>
+      </button>
+      ${tel || n ? `<div class="dlv-photo-line">
+        ${tel ? `<a class="dlv-photo-btn call" href="tel:${tel}" aria-label="חיוג ל-${escapeHtml(i.phone)}">📞 ${escapeHtml(i.phone)}</a>` : ''}
+        ${n ? `<button type="button" class="dlv-photo-btn" onclick="openDlvPhoto('${i.id}',0)" aria-label="הצגת התמונות">🖼️ ${n}</button>` : ''}
+      </div>` : ''}
+    </div>`;
+  }).join('') : '<div class="empty">לא נמצאו משלוחים מתאימים.</div>';
+}
+function dlvOpenFound(id){
+  const item = state.deliveryItems.find(i=>i.id===id);
+  if(!item) return;
+  setDeliveryList(item.listId===dlvCurrentList().id ? '' : item.listId);
+  dlvFlashRow(id);
+}
+function dlvFlashRow(id){
+  const row = document.querySelector(`.dlv-row[data-id="${id}"]`);
+  if(!row) return;
+  row.scrollIntoView({ block:'center', behavior:'smooth' });
+  row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+}
 function openDlvHistory(){
   const current = dlvCurrentList();
   const past = state.deliveryLists.filter(l=>l.id!==current.id).sort((a,b)=>dlvListTime(b)-dlvListTime(a));
