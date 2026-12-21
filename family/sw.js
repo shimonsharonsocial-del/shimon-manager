@@ -1,5 +1,5 @@
 // שומר את קובצי האפליקציה כדי שתיפתח גם בלי אינטרנט. הנתונים עצמם מסונכרנים דרך Firebase.
-const CACHE = 'bayit-v5';
+const CACHE = 'bayit-v6';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'}))))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -26,7 +26,10 @@ self.addEventListener('push', e => {
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(cs => {
+    const url = (e.notification.data && e.notification.data.url) || './';
+    // קישור לאתר אחר (למשל אודישן בשלש) נפתח ישירות; אחרת חוזרים לאפליקציה
+    if (/^https?:/.test(url) && !url.includes('/family/')) return self.clients.openWindow(url);
     const c = cs.find(x => x.url.includes('/family/'));
-    return c ? c.focus() : self.clients.openWindow((e.notification.data && e.notification.data.url) || './');
+    return c ? c.focus() : self.clients.openWindow(url);
   }));
 });
