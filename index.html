@@ -5020,7 +5020,10 @@ async function restoreIdeaImages(map){
 /* ---------- Deliveries: scanning a package label ---------- */
 // A scan is { small (blob to keep), at, status, itemId }. The picture is written only when the package is saved.
 // Reading goes through the same Google key and proxy as the nutrition estimate, and only after the user agreed once.
-const DLV_SCAN_FIELDS = [['name','dlvNameInput'],['phone','dlvPhoneInput'],['street','dlvStreetInput'],['house','dlvHouseInput'],['barcode','dlvBarcodeInput'],['note','dlvNoteInput']];
+const DLV_SCAN_FIELDS = [['name','dlvNameInput'],['phone','dlvPhoneInput'],['street','dlvStreetInput'],['house','dlvHouseInput'],['barcode','dlvBarcodeInput']];
+// The note is left for the user's own description of the package and where it sits in the car.
+// Other names a label may print for one of the towns.
+const DLV_TOWN_ALIASES = { 'שער שומרון':'עץ אפרים', 'שערי שומרון':'עץ אפרים' };
 function dlvShowScanStatus(){
   const el = document.getElementById('dlvScanStatus');
   if(!el) return;
@@ -5181,11 +5184,13 @@ function dlvCleanScan(raw){
   const g = k => dlvNorm(typeof raw[k]==='string' || typeof raw[k]==='number' ? raw[k] : '').slice(0,80);
   let phone = g('phone').replace(/[^\d+]/g,'').replace(/^(\+|00)?972\(?0?/,'0');
   if(/^[2-9]\d{7,8}$/.test(phone)) phone = '0'+phone;
-  const town = DELIVERY_TOWNS.find(t=>dlvLooseKey(t)===dlvLooseKey(g('town'))) || '';
+  const townKey = dlvLooseKey(g('town'));
+  const alias = Object.keys(DLV_TOWN_ALIASES).find(a=>dlvLooseKey(a)===townKey);
+  const town = alias ? DLV_TOWN_ALIASES[alias] : DELIVERY_TOWNS.find(t=>dlvLooseKey(t)===townKey) || '';
   let street = g('street').replace(/^(רחוב|רח'|רח׳)\s+/,'');
   const known = [...dlvStreets(town).map(x=>x.name), ...(town==='אלקנה' ? [DLV_SHIR_STREET, ...DELIVERY_ELKANA_MAP.map(l=>l.name)] : [])];
   street = known.find(n=>dlvLooseKey(n)===dlvLooseKey(street)) || street;
-  return { name:g('name'), phone, town, townText:g('town'), street, house:g('house_number'), note:g('address_details'), barcode:g('barcode') };
+  return { name:g('name'), phone, town, townText:g('town'), street, house:g('house_number'), barcode:g('barcode') };
 }
 function dlvApplyScan(scan, r){
   const found = DLV_SCAN_FIELDS.filter(([k])=>r[k]);
@@ -5193,7 +5198,7 @@ function dlvApplyScan(scan, r){
   if(scan.itemId){
     const item = state.deliveryItems.find(i=>i.id===scan.itemId);
     if(!item) return;
-    ['name','phone','barcode','note'].forEach(k=>{ if(r[k] && !item[k]) item[k] = r[k]; });
+    ['name','phone','barcode'].forEach(k=>{ if(r[k] && !item[k]) item[k] = r[k]; });
     dlvSave();
     dlvRefreshRow(item);
     return;
