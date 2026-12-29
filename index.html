@@ -5058,8 +5058,8 @@ async function handleDlvLabel(event){
   const scan = { small:null, at:Date.now(), status:'שומר את הצילום...', itemId:null, before:{} };
   DLV_SCAN_FIELDS.forEach(([k,id])=>{ scan.before[k] = document.getElementById(id).value; });
   try{
-    scan.small = await resizeImageToBlob(file, 1280, 0.75);
-    scan.large = await resizeImageToBlob(file, 2400, 0.88);
+    scan.large = await resizeImageToBlob(file, 2000, 0.82);
+    scan.small = await resizeImageToBlob(scan.large, 1280, 0.75);
   }catch(e){ dlvToast('לא הצלחתי לקרוא את התמונה. נסה לצלם שוב'); return; }
   if(dlvForm!==form) return;
   form.scan = scan;
@@ -5080,7 +5080,7 @@ async function dlvRunScan(scan){
   let result;
   try{ result = await dlvReadLabel(scan.large); }
   finally{ clearInterval(timer); }
-  if(result.fields){ dlvApplyScan(scan, result.fields); return; }
+  if(result.fields){ result.fields.seconds = Math.max(1, Math.round((Date.now()-started)/1000)); dlvApplyScan(scan, result.fields); return; }
   const e = result.error;
   dlvSetScanStatus(scan, `⚠️ הזיהוי לא הצליח: ${dlvScanErrorText(e)} הצילום יישמר בכל מקרה.\nפרטי תקלה: ${result.log}`, e.keyProblem ? 'key' : 'retry');
   if(scan.itemId) dlvToast('המשלוח נשמר, אבל המדבקה לא זוהתה');
@@ -5088,7 +5088,8 @@ async function dlvRunScan(scan){
 // Accuracy first: the stronger model decides. The light one runs at the same time only to double-check it (a field
 // they read differently is marked for checking), and is used by itself, fully marked, when the strong one fails.
 const DLV_SCAN_MAIN = 'gemini-3.8-flash', DLV_SCAN_CHECK = 'gemini-3.5-flash-lite';
-const DLV_SCAN_TIMEOUT = 35000, DLV_SCAN_CHECK_WAIT = 2500;
+// After DLV_SCAN_MAIN_WAIT the light answer is used if there is one, with every detail marked for checking.
+const DLV_SCAN_TIMEOUT = 20000, DLV_SCAN_MAIN_WAIT = 12000, DLV_SCAN_CHECK_WAIT = 700;
 const DLV_SCAN_KEYS = ['name','phone','town','street','house','barcode'];
 async function dlvReadLabel(blob){
   const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
@@ -5110,7 +5111,9 @@ async function dlvReadLabel(blob){
     }
   };
   const mainAsk = ask(DLV_SCAN_MAIN, false), checkAsk = ask(DLV_SCAN_CHECK, true);
-  const main = await mainAsk;
+  let light = null;
+  checkAsk.then(r=>{ light = r; });
+  const main = await Promise.race([mainAsk, sleep(DLV_SCAN_MAIN_WAIT).then(()=>light && light.fields ? {} : Promise.race([mainAsk, checkAsk.then(r=>r.fields ? {} : mainAsk)]))]);
   const check = main.fields ? await Promise.race([checkAsk, sleep(DLV_SCAN_CHECK_WAIT).then(()=>({}))]) : await checkAsk;
   clearTimeout(timer);
   abort.abort();
@@ -5172,7 +5175,7 @@ Choose a street from the list only when it is really the same name. Never choose
   if(asJson) body.response_format = { type:'text', mime_type:'application/json', schema };
   else{
     body.tools = [{ type:'function', name:'report_label', description:'Report the recipient details printed on the label', parameters:schema }];
-    body.generation_config = { thinking_level:'medium', tool_choice:{ allowed_tools:{ mode:'any', tools:['report_label'] } } };
+    body.generation_config = { thinking_level:'low', tool_choice:{ allowed_tools:{ mode:'any', tools:['report_label'] } } };
   }
   let response;
   try{
@@ -5279,7 +5282,7 @@ function dlvApplyScan(scan, r){
   const doubt = Object.keys(labels).filter(k=>r.check.has(k) && r[k]);
   const status = !found.length ? '⚠️ לא זיהיתי פרטים במדבקה. הצילום יישמר, מלא ידנית.'
     : (doubt.length ? `⚠️ לא בטוח, בדוק מול המדבקה: ${doubt.map(k=>labels[k]).join(', ')}.` : missing.length ? '✅ מילאתי מה שזוהה.' : '✅ כל הפרטים זוהו.')
-      + (missing.length ? ` חסר: ${missing.join(', ')}.` : '') + otherTown + (r.address ? `\nכתוב במדבקה: ${r.address}` : '');
+      + (missing.length ? ` חסר: ${missing.join(', ')}.` : '') + otherTown + (r.address ? `\nכתוב במדבקה: ${r.address}` : '') + (r.seconds ? `\nזמן סריקה: ${r.seconds} שנ׳` : '');
   if(dlvForm && dlvForm.scan===scan && document.getElementById('dlvStreetInput')){
     // Whatever was typed while waiting wins over the scan.
     if(r.town) dlvSetFormTown(r.town);
